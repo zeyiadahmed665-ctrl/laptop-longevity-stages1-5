@@ -184,6 +184,9 @@ export default function FullScan() {
             <Download size={17} /> Windows
           </a>
         </div>
+        <p className="mt-3 text-[13px] text-slate-500">
+          {t('The Full Scanner measures OS, CPU cores, RAM, storage total/free, and battery charge/health on Linux. GPU, disk SMART/wear, CPU model and temperature are unavailable; battery health is unavailable on Windows. It needs Python 3 (python.org on Windows). The pairing token is single-use and expires in 10 minutes.')}
+        </p>
         <ol className="mt-4 list-decimal space-y-1 ps-5 text-[13.5px] text-slate-400">
           <li>{t('Download the script plus your system launcher into the same folder.')}</li>
           <li>{t('Launch the launcher yourself (Linux: sh full-scanner-linux.sh · Windows: double-click the .bat).')}</li>
@@ -213,6 +216,9 @@ export default function FullScan() {
                 {fullReport.report.battery_health_percent != null ? ` · Health ${fullReport.report.battery_health_percent}%` : ` · ${t('Health unavailable')}`}</li>
             </ul>
             {(fullReport.insights || []).map((i) => <p key={i} className="mt-2 text-amber-200">{i}</p>)}
+            {(fullReport.unavailable || []).length > 0 && (
+              <p className="mt-2 text-[13px] text-slate-400">{t('Unavailable in this scan')}: {fullReport.unavailable.join(' · ')}</p>
+            )}
           </div>
         )}
       </div>

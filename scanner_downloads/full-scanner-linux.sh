@@ -7,4 +7,10 @@ if [ ! -f full_scanner.py ]; then
   echo "full_scanner.py not found next to this script. Download it from the website too."
   exit 1
 fi
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "Python 3 was not found, so the Full Scanner cannot start."
+  echo "Install it with your package manager (e.g. sudo apt install python3), then run this again."
+  echo "Nothing was scanned or uploaded."
+  exit 1
+fi
 exec python3 full_scanner.py

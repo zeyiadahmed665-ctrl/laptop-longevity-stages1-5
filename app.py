@@ -767,15 +767,29 @@ async def full_scan_report(request: Request):
         raise HTTPException(400, "invalid report")
     if len(json.dumps(rep)) > 8192:
         raise HTTPException(413, "report too large")
-    num = lambda k, lo, hi: (float(rep[k]) if isinstance(rep.get(k), (int, float)) and lo <= rep[k] <= hi else None)
+    def num(k, lo, hi, src=None):
+        src = rep if src is None else src
+        v = src.get(k)
+        if v is None:
+            return None
+        # bool is an int subclass; strings/out-of-range are invalid data, not
+        # silently-dropped fields.
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
+            raise HTTPException(400, f"invalid field: {k}")
+        return float(v)
+    for k in ("os", "arch"):
+        if rep.get(k) is not None and not isinstance(rep.get(k), str):
+            raise HTTPException(400, f"invalid field: {k}")
     bat = rep.get("battery") if isinstance(rep.get("battery"), dict) else {}
+    if rep.get("battery") is not None and not isinstance(rep.get("battery"), dict):
+        raise HTTPException(400, "invalid field: battery")
     clean = {
         "os": str(rep.get("os") or "")[:30], "arch": str(rep.get("arch") or "")[:20],
         "cpu_cores_logical": num("cpu_cores_logical", 1, 512), "ram_gb": num("ram_gb", 0.25, 2048),
         "storage_total_gb": num("storage_total_gb", 1, 100000),
         "storage_free_gb": num("storage_free_gb", 0, 100000),
-        "battery_charge_percent": (float(bat["charge_percent"]) if isinstance(bat.get("charge_percent"), (int, float)) and 0 <= bat["charge_percent"] <= 100 else None),
-        "battery_health_percent": (float(bat["health_percent"]) if isinstance(bat.get("health_percent"), (int, float)) and 0 <= bat["health_percent"] <= 150 else None),
+        "battery_charge_percent": num("charge_percent", 0, 100, bat),
+        "battery_health_percent": num("health_percent", 0, 150, bat),
     }
     insights = []
     if clean["battery_health_percent"] is not None and clean["battery_health_percent"] <= 70:
@@ -784,7 +798,15 @@ async def full_scan_report(request: Request):
         insights.append("Storage is over 90% full.")
     if clean["ram_gb"] is not None and clean["ram_gb"] < 8:
         insights.append("RAM under 8 GB may limit multitasking.")
-    return {"ok": True, "stored": False, "report": clean, "insights": insights}
+    # Precise capability statement: the Full Scanner measures OS/arch, CPU
+    # logical cores, RAM, storage total/free, and (Linux sysfs only) battery
+    # charge/health. GPU, disk SMART/wear, CPU model/temperature are never
+    # measured by it; battery health is unavailable when not reported.
+    unavailable = ["GPU", "disk SMART/wear", "CPU model", "CPU temperature"]
+    if clean["battery_health_percent"] is None:
+        unavailable.append("battery health")
+    return {"ok": True, "stored": False, "report": clean, "insights": insights,
+            "unavailable": unavailable}
 
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024

@@ -76,13 +76,117 @@ def _post(port, token=None, origin=None, host=None, path="/scan"):
 def test_scanner_token_host_origin_guards():
     mod = _scanner(); srv, port = _serve(mod)
     try:
-        assert _post(port)[0] == 401                                   # no token
-        assert _post(port, token="wrong")[0] == 401                    # bad token
+        assert _post(port)[0] == 403                                   # no origin (CSRF guard)
+        assert _post(port, origin="https://laptop-longevity-stages1-5.vercel.app")[0] == 401  # no token
+        assert _post(port, token="wrong", origin="https://laptop-longevity-stages1-5.vercel.app")[0] == 401  # bad token
         assert _post(port, token=mod.TOKEN, origin="https://evil.example.com")[0] == 403
         assert _post(port, token=mod.TOKEN, host="evil.example.com")[0] == 403  # DNS rebinding
-        assert _post(port, token=mod.TOKEN, path="/etc/passwd")[0] == 404       # no arbitrary endpoints
+        assert _post(port, token=mod.TOKEN, origin="https://laptop-longevity-stages1-5.vercel.app", path="/etc/passwd")[0] == 404       # no arbitrary endpoints
         code, d = _post(port, token=mod.TOKEN,
                         origin="https://laptop-longevity-stages1-5.vercel.app")
         assert code == 200 and d["scanner"] == "laptop-longevity-full-scanner"
     finally:
         srv.shutdown()
+
+
+GOOD_ORIGIN = "https://laptop-longevity-stages1-5.vercel.app"
+
+
+def test_token_single_use_reuse_rejected():
+    mod = _scanner(); srv, port = _serve(mod)
+    try:
+        assert _post(port, token=mod.TOKEN, origin=GOOD_ORIGIN)[0] == 200
+        code, d = _post(port, token=mod.TOKEN, origin=GOOD_ORIGIN)  # reuse
+        assert code == 401
+    finally:
+        srv.shutdown()
+
+
+def test_wrong_token_does_not_consume_real_token():
+    mod = _scanner(); srv, port = _serve(mod)
+    try:
+        assert _post(port, token="wrong", origin=GOOD_ORIGIN)[0] == 401
+        assert _post(port, token=mod.TOKEN, origin=GOOD_ORIGIN)[0] == 200
+    finally:
+        srv.shutdown()
+
+
+def test_expired_token_rejected():
+    mod = _scanner()
+    now = [1000.0]
+    mod.PAIRING = mod.PairingToken(ttl=60, clock=lambda: now[0])
+    srv, port = _serve(mod)
+    try:
+        now[0] += 61  # past expiry
+        assert _post(port, token=mod.PAIRING.value, origin=GOOD_ORIGIN)[0] == 401
+    finally:
+        srv.shutdown()
+
+
+def test_concurrent_requests_exactly_one_wins():
+    mod = _scanner(); srv, port = _serve(mod)
+    results = []
+    def hit():
+        results.append(_post(port, token=mod.TOKEN, origin=GOOD_ORIGIN)[0])
+    try:
+        threads = [threading.Thread(target=hit) for _ in range(8)]
+        for t in threads: t.start()
+        for t in threads: t.join()
+        assert results.count(200) == 1 and results.count(401) == 7
+    finally:
+        srv.shutdown()
+
+
+def test_host_origin_csrf_disallowed_cases():
+    mod = _scanner(); srv, port = _serve(mod)
+    try:
+        # Missing Origin on POST (CSRF/simple-form style) is rejected.
+        assert _post(port, token=mod.TOKEN)[0] == 403
+        for bad_origin in ("https://evil.example.com",
+                           "http://laptop-longevity-stages1-5.vercel.app",  # not https
+                           "https://laptop-longevity-stages1-5.vercel.app.evil.com",
+                           "https://sub.laptop-longevity-stages1-5.vercel.app",
+                           "null"):
+            assert _post(port, token=mod.TOKEN, origin=bad_origin)[0] == 403, bad_origin
+        for bad_host in ("evil.example.com", "localhost.evil.com",
+                         "127.0.0.1.evil.com", "evil.com:8765"):
+            assert _post(port, token=mod.TOKEN, origin=GOOD_ORIGIN, host=bad_host)[0] == 403, bad_host
+        # None of the rejected attempts consumed the token.
+        assert _post(port, token=mod.TOKEN, origin=GOOD_ORIGIN)[0] == 200
+    finally:
+        srv.shutdown()
+
+
+def test_consent_upload_invalid_data_and_not_stored():
+    base = {"scanner": "laptop-longevity-full-scanner", "os": "Linux", "arch": "x86_64",
+            "cpu_cores_logical": 8, "ram_gb": 16, "storage_total_gb": 512,
+            "storage_free_gb": 100, "battery": None}
+    # Consent must be explicit boolean true.
+    for payload in ({"report": base}, {"consent": False, "report": base},
+                    {"consent": "true", "report": base}, {"consent": 1, "report": base}):
+        assert c.post("/api/full-scan-report", json=payload).status_code == 400
+    # Invalid data rejected, not silently cleaned.
+    for bad in ({**base, "ram_gb": "16"}, {**base, "ram_gb": 99999},
+                {**base, "cpu_cores_logical": True}, {**base, "os": 123},
+                {**base, "battery": {"health_percent": 999}},
+                {**base, "battery": "yes"}, {"scanner": "other"}):
+        assert c.post("/api/full-scan-report",
+                      json={"consent": True, "report": bad}).status_code == 400, bad
+    r = c.post("/api/full-scan-report", json={"consent": True, "report": base})
+    assert r.status_code == 200
+    d = r.json()
+    assert d["stored"] is False  # processed in-memory only, never persisted
+    for item in ("GPU", "disk SMART/wear", "CPU temperature", "battery health"):
+        assert item in d["unavailable"]
+
+
+def test_scanner_collect_unavailable_labels():
+    d = _scanner().collect()
+    for item in ("GPU", "disk SMART/wear", "CPU model", "CPU temperature"):
+        assert item in d["unavailable"]
+
+
+def test_windows_launcher_missing_python_message():
+    bat = open(os.path.join(ROOT, "scanner_downloads", "full-scanner-windows.bat")).read()
+    assert "Python 3 was not found" in bat and "python.org" in bat
+    assert "Add python.exe to PATH" in bat
