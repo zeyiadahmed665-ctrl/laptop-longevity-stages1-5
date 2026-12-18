@@ -41,7 +41,7 @@ export function Settings() {
         </div>
         {msg && <p className="text-emerald-300">{msg}</p>}
         <p className="text-[13.5px] text-slate-400">
-          {t('Reports are stored only in this browser (IndexedDB) under a random local profile id. Nothing is uploaded unless you explicitly approve it on the Full Scan page.')}
+          {t('Reports are stored only in this browser (IndexedDB) under a random local profile id. Nothing is uploaded unless you explicitly approve it. Byte also does not read or send your latest scan unless you turn on “Include my latest scan with this message”; when on, only required technical fields go to the project server and Google Gemini, without personal identifiers.')}
         </p>
       </div>
     </div>
@@ -59,8 +59,9 @@ export function About() {
           <li>{t('Preliminary browser scan: measured / estimated / unavailable labels, never invented values.')}</li>
           <li>{t('Full Scanner: a small program you download and launch yourself for CPU, GPU, RAM, storage, battery, SMART and temperatures when your system allows.')}</li>
           <li>{t('Privacy: reports stay in your browser; upload only with your explicit consent, and the server does not store them.')}</li>
+          <li>{t('Byte privacy: your latest scan is not read or sent by default. It is attached only if you enable “Include my latest scan with this message”, which sends required technical fields to the project server and Google Gemini without personal identifiers.')}</li>
           <li>{t('Offline: after the page loads, browser scan, local scanner connection, and saved reports work without internet. Byte and server insights need internet.')}</li>
-          <li>{t('Byte explains your real saved report and never invents measurements.')}</li>
+          <li>{t('Byte explains your real saved report only when you explicitly attach it, and never invents measurements.')}</li>
         </ul>
       </div>
     </div>

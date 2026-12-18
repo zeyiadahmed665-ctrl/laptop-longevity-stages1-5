@@ -246,11 +246,14 @@ export default function FullScan() {
         </p>
       )}
 
-      <div className="mt-7 flex flex-wrap gap-3">
+      <p className="mt-7 max-w-3xl text-[13.5px] leading-relaxed text-slate-400">
+        {t('Quick / Preliminary Device Check uses the old local agent when it is already running on this device, otherwise it falls back to the limited browser scan. It is not the deep hardware scan. For the complete report, use Full Scanner v2 below: download it, launch it manually, and paste its pairing token.')}
+      </p>
+      <div className="mt-3 flex flex-wrap gap-3">
         <button onClick={run} disabled={running}
           className="flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 text-[15px] font-semibold text-white transition-colors hover:bg-blue-500 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-sky-400">
           {running ? <Loader2 size={18} className="animate-spin" /> : <Zap size={18} />}
-          {running ? t('Scanning…') : t('Run Full Scan')}
+          {running ? t('Scanning…') : t('Quick / Preliminary Device Check')}
         </button>
         <button onClick={browserOnly} disabled={running}
           className="flex items-center gap-2 rounded-lg border border-slate-600 px-6 py-3 text-[15px] font-semibold text-slate-200 hover:bg-white/5 disabled:opacity-50">
@@ -281,9 +284,9 @@ export default function FullScan() {
       </div>
 
       <div className="card mt-8 p-6">
-        <h2 className="text-[18px] font-semibold">{t('Download Full Scanner')}</h2>
+        <h2 className="text-[18px] font-semibold">{t('Full Scanner v2 — deep hardware scan')}</h2>
         <p className="mt-1 text-[14px] text-slate-400">
-          {t('For the complete hardware report, download the scanner, launch it yourself, then paste the pairing token it prints. Nothing runs or uploads without your approval.')}
+          {t('This is the deep-scan path. Download Full Scanner v2, launch it yourself, then paste the pairing token it prints. Nothing runs or uploads without your approval.')}
         </p>
         <div className="mt-4 flex flex-wrap gap-3">
           <a href="/download/full_scanner.py" download className="flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-[14.5px] font-semibold text-white hover:bg-emerald-500">
@@ -312,7 +315,7 @@ export default function FullScan() {
         <button onClick={connectScanner} disabled={['connecting', 'scanning', 'uploading'].includes(scannerState)}
           className="mt-4 flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 text-[15px] font-semibold text-white hover:bg-blue-500 disabled:opacity-50">
           {['connecting', 'scanning'].includes(scannerState) ? <Loader2 size={18} className="animate-spin" /> : <Link2 size={18} />}
-          {scannerState === 'scanning' ? t('Scanning your device…') : t('Connect & Run Full Scan')}
+          {scannerState === 'scanning' ? t('Scanning your device…') : t('Connect & Run Full Scanner v2')}
         </button>
         {scannerError && <p className="mt-3 text-[14px] text-red-300">{scannerError}</p>}
         {fullReport && (

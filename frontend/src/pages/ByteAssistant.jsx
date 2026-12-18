@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLang } from '../i18n.jsx'
 import { Send, Loader2, Copy, Check, Plus, Trash2, MessageSquare } from 'lucide-react'
-import { askByte, fetchAnalysis } from '../api.js'
-import { statusStyle } from '../status.js'
+import { askByte } from '../api.js'
 
 // Byte AI Assistant chat with official avatar, formatted messages,
 // copy button, and contextual quick options that send real questions.
@@ -168,7 +167,7 @@ function loadConversations() {
 }
 
 export default function ByteAssistant() {
-  const { t } = useLang()
+  const { t, lang } = useLang()
   const [conversations, setConversations] = useState(loadConversations)
   const [activeId, setActiveId] = useState(null)
   useEffect(() => {
@@ -215,8 +214,9 @@ export default function ByteAssistant() {
   const [sending, setSending] = useState(false)
   const [copied, setCopied] = useState(null)
   const [options, setOptions] = useState(() => suggestionsFor(''))
-  const [diagnosis, setDiagnosis] = useState(null)
-  useEffect(() => { fetchAnalysis().then(setDiagnosis).catch(() => {}) }, [])
+  // Privacy: unchecked by default for every visit to this page. The latest
+  // local scan is read and attached only while the user leaves this on.
+  const [includeLatestScan, setIncludeLatestScan] = useState(false)
 
   async function send(textArg) {
     const text = (textArg ?? input).trim()
@@ -226,7 +226,7 @@ export default function ByteAssistant() {
     setInput('')
     setSending(true)
     try {
-      const reply = await askByte(text, history)
+      const reply = await askByte(text, history, { includeLatestScan })
       setMessages((m) => [...m, { from: 'byte', text: reply }])
       setOptions(suggestionsFor(reply, text))
     } catch (err) {
@@ -294,26 +294,6 @@ export default function ByteAssistant() {
         </div>
       </div>
 
-      {diagnosis?.cards && (
-        <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {diagnosis.cards.filter((c) => ['cpu', 'ram', 'ssd', 'battery'].includes(c.key)).map((c) => {
-            const st = statusStyle(c.status)
-            return (
-              <div key={c.key} className={`card fade-in p-3.5 ${st.glow}`}>
-                <div className="flex items-center justify-between">
-                  <span className="text-[12px] font-medium text-slate-400">{t(c.key === 'ssd' ? 'Storage' : c.key.toUpperCase())}</span>
-                  <span className={`rounded-full border px-1.5 py-0.5 text-[10px] font-semibold ${st.badge}`}>{t(st.label)}</span>
-                </div>
-                <div className="mt-1.5 truncate text-[14px] font-semibold" title={c.value}>{c.value}</div>
-                <div className="mt-2 h-1.5 rounded-full bg-[#1b2f4d]">
-                  <div className={`bar-anim h-full rounded-full ${st.bar}`} style={{ width: `${Math.min(100, Math.max(0, c.score))}%` }} />
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      )}
-
       <div className="mt-7 flex flex-1 flex-col gap-4 overflow-y-auto">
         {messages.map((m, i) => (
           <div key={i} className={'fade-in flex gap-3 ' + (m.from === 'user' ? 'flex-row-reverse' : '')}>
@@ -350,7 +330,26 @@ export default function ByteAssistant() {
         )}
       </div>
 
-      <div className="mt-4 flex gap-3">
+      <label className="card mt-4 flex cursor-pointer items-start gap-3 px-4 py-3 text-[13.5px] leading-relaxed text-slate-300">
+        <input
+          type="checkbox"
+          checked={includeLatestScan}
+          onChange={(e) => setIncludeLatestScan(e.target.checked)}
+          className="mt-0.5 h-4 w-4 shrink-0 accent-blue-600"
+        />
+        <span>
+          <span className="font-semibold text-slate-100">
+            {lang === 'ar'
+              ? 'إرفاق أحدث تقرير فحص مع هذه الرسالة'
+              : 'Include my latest scan with this message'}
+          </span>
+          <span className="mt-0.5 block text-slate-400">
+            {t('Off by default: Byte receives only your message and conversation history. If you turn this on, the required technical fields from your latest locally saved scan are sent to the project server and Google Gemini so Byte can explain them. Personal identifiers are not included. Turning it off keeps future messages local-report-free.')}
+          </span>
+        </span>
+      </label>
+
+      <div className="mt-3 flex gap-3">
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}

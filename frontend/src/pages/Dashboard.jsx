@@ -155,7 +155,7 @@ export default function Dashboard({ onSelect }) {
           className="flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 text-[15px] font-semibold text-white transition-colors hover:bg-blue-500 focus:outline-none focus:ring-2 focus:ring-sky-400"
         >
           <Zap size={18} />
-          Run Full Scan
+          {t('Quick / Preliminary Device Check')}
         </button>
       </div>
     </div>

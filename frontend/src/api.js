@@ -152,31 +152,113 @@ export async function exportReport(analysis, lang = 'en') {
 }
 
 // Byte chat: the backend holds the AI key; the browser never sees it.
-// Real analysis context is attached so Byte explains actual results.
-export async function askByte(message, history = []) {
-  let context = null
-  try {
-    // The visitor's own latest locally-saved report is the source of truth.
-    const latest = await reportStore().latest()
-    if (latest) {
-      context = { source: `local ${latest.kind} report saved on this device`,
-        saved_at: new Date(latest.createdAt).toISOString(), report: latest.payload }
+// Privacy contract: the latest local scan is NOT read or sent unless the
+// user explicitly opts in for this message. Even then, only an allowlist
+// of technical scan fields is attached (no ids, profile ids, timestamps,
+// hostnames, usernames, serials, paths, or other personal identifiers).
+const BYTE_SCALAR_FIELDS = [
+  'mode', 'visitor_os', 'os', 'os_release', 'arch', 'model', 'cpu_model',
+  'cpu_cores_logical', 'cpu_cores_physical', 'cpu_temp_c', 'ram_gb',
+  'ram_modules', 'ram_type', 'ram_speed_mhz', 'storage_total_gb',
+  'storage_free_gb', 'score', 'status', 'measured_pct',
+]
+const BYTE_NESTED_FIELDS = {
+  visitor: ['visitor_os', 'cores', 'memory_gb', 'gpu', 'storage_quota_gb',
+    'storage_used_gb', 'battery_percent', 'plugged'],
+  disk: ['name', 'type', 'size_gb', 'wear_percent', 'power_on_hours',
+    'temp_c', 'written_tb', 'errors', 'smart_ok', 'health_status'],
+  battery: ['charge_percent', 'health_percent', 'cycles', 'status', 'plugged'],
+}
+const BYTE_LIST_FIELDS = {
+  fields: ['key', 'value', 'kind', 'note'],
+  cards: ['key', 'value', 'score', 'status', 'health_percent'],
+  gpus: ['name', 'vram_gb', 'temp_c'],
+}
+
+function bytePrimitive(value) {
+  if (typeof value === 'string') return value.slice(0, 300)
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (typeof value === 'boolean' || value === null) return value
+  return undefined
+}
+
+function pickByteFields(source, fields) {
+  const out = {}
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return out
+  for (const field of fields) {
+    const value = bytePrimitive(source[field])
+    if (value !== undefined) out[field] = value
+  }
+  return out
+}
+
+// Exported for regression tests and reuse. This is deliberately an
+// allowlist, not a denylist: unknown/future report fields stay local.
+export function sanitizeByteScanContext(report) {
+  const clean = pickByteFields(report, BYTE_SCALAR_FIELDS)
+  if (!report || typeof report !== 'object' || Array.isArray(report)) return clean
+  for (const [field, allowed] of Object.entries(BYTE_NESTED_FIELDS)) {
+    const nested = pickByteFields(report[field], allowed)
+    if (Object.keys(nested).length) clean[field] = nested
+  }
+  for (const [field, allowed] of Object.entries(BYTE_LIST_FIELDS)) {
+    if (Array.isArray(report[field])) {
+      clean[field] = report[field].slice(0, 24)
+        .map((item) => pickByteFields(item, allowed))
+        .filter((item) => Object.keys(item).length)
     }
-  } catch { /* IndexedDB unavailable */ }
-  if (!context) {
+  }
+  if (Array.isArray(report.unavailable)) {
+    clean.unavailable = report.unavailable
+      .filter((item) => typeof item === 'string')
+      .slice(0, 24)
+      .map((item) => item.slice(0, 120))
+  }
+  if (report.source_labels && typeof report.source_labels === 'object'
+      && !Array.isArray(report.source_labels)) {
+    const labels = {}
+    for (const key of ['cores', 'ram_gb', 'gpu', 'battery_charge_percent',
+      'battery_health_percent', 'storage_quota_gb', 'cpu_temperature',
+      'disk_smart_wear']) {
+      const value = bytePrimitive(report.source_labels[key])
+      if (value !== undefined) labels[key] = value
+    }
+    if (Object.keys(labels).length) clean.source_labels = labels
+  }
+  return clean
+}
+
+export async function askByte(message, history = [], options = {}) {
+  const includeLatestScan = options?.includeLatestScan === true
+  let context = null
+  if (includeLatestScan) {
     try {
-      const a = await fetchAnalysis()
-      context = {
-        score: a.score, status: a.status, measured_pct: a.measured_pct,
-        cards: (a.cards || []).map((c) => ({ key: c.key, value: c.value, score: c.score, status: c.status })),
+      const storeFactory = options.reportStoreFactory || reportStore
+      const latest = await storeFactory().latest()
+      if (latest?.payload) {
+        context = {
+          source: 'latest local scan explicitly attached by the user',
+          kind: ['browser', 'full-scanner', 'local-agent'].includes(latest.kind)
+            ? latest.kind : 'local-scan',
+          report: sanitizeByteScanContext(latest.payload),
+        }
       }
-    } catch { /* Byte still works without scan context */ }
+    } catch { /* IndexedDB unavailable: send the message without a scan. */ }
   }
 
-  const res = await fetch('/api/byte/chat', {
+  const fetchImpl = options?.fetchImpl || globalThis.fetch
+  const res = await fetchImpl('/api/byte/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message, context, history }),
+    body: JSON.stringify({
+      message,
+      history,
+      // The backend rejects scan context unless this explicit consent flag
+      // is true. When the option is off, context is always null and the
+      // local report store was not read at all.
+      include_scan_consent: includeLatestScan,
+      context,
+    }),
   })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(data.detail || 'Byte is unavailable right now.')

@@ -26,8 +26,13 @@ server's hardware. Same UI on Windows, Linux, and macOS.
    for server insights is a separate explicit-consent step; the server
    validates/sanitizes and does **not store** the report (`stored:false`).
 4. **Health analysis & Byte**: insights/recommendations come from
-   measured values only (bilingual AR/EN). Byte receives the visitor's
-   latest locally-saved report as context and must not invent beyond it.
+   measured values only (bilingual AR/EN). Byte does **not** read or
+   receive the visitor's latest locally-saved report by default. The
+   unchecked-by-default “Include my latest scan with this message”
+   option must be explicitly enabled; then only an allowlist of required
+   technical fields is sent to the project server and Google Gemini,
+   without personal identifiers. The backend rejects scan context
+   without explicit consent and sanitizes it again before Gemini.
 
 ## Per-OS scanner coverage
 - **Linux** (tested end-to-end): CPU model/physical cores (`/proc/cpuinfo`),
@@ -55,3 +60,18 @@ Single-use expiring pairing token, validated **before** consumption
 concurrency, proper Host parsing (DNS-rebinding), Origin allowlist
 (CSRF), JSON-only, body size caps, allowlisted download names, report
 validation/sanitization, no identifiers accepted or echoed.
+
+
+## Byte consent and scan-path naming
+
+- Byte's scan attachment is opt-in per page visit and starts off. When
+  off, the frontend does not read IndexedDB for Byte and sends
+  `context: null`; turning it off again restores that behavior.
+- When on, frontend and backend both apply a technical-field allowlist.
+  Report/profile ids, timestamps, hostnames, usernames, serials, paths,
+  and unknown fields stay local. A Gemini/server failure performs no
+  fallback upload.
+- “Quick / Preliminary Device Check” is the old local-agent/browser
+  fallback path. “Full Scanner v2” (download, manual launch, localhost
+  pairing token on port 8765) is the deep hardware-scan path. The
+  browser scan is never presented as a full hardware scan.

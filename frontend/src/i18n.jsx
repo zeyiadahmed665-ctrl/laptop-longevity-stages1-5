@@ -13,7 +13,7 @@ const AR = {
   'Sensor unavailable': 'المستشعر غير متاح', 'Loading': 'جارٍ التحميل', 'Live': 'مباشر',
   'Unavailable': 'غير متاح', 'Reading sensor…': 'جارٍ قراءة المستشعر…',
   'Plugged in': 'موصول بالشاحن', 'On battery': 'يعمل بالبطارية', 'No battery detected': 'لا توجد بطارية',
-  'Health unavailable': 'الصحة غير متاحة', 'Run Full Scan': 'تشغيل الفحص الكامل',
+  'Health unavailable': 'الصحة غير متاحة',
   'Could not reach the local backend. Make sure the Laptop Longevity server is running, then': 'تعذر الوصول إلى الخادم المحلي. تأكد أن خادم Laptop Longevity يعمل، ثم',
   'try again': 'حاول مرة أخرى',
   'Real hardware and security scan of this machine. Works offline.': 'فحص حقيقي للهاردوير والأمان لهذا الجهاز. يعمل دون إنترنت.',
@@ -101,14 +101,14 @@ const AR = {
     'شغّل المشغّل بنفسك (لينكس: sh full-scanner-linux.sh · ويندوز: انقر مرتين على .bat · ماك: انقر مرتين على .command).',
   'Paste the pairing token it prints below and connect. Your report is saved on this device only.':
     'الصق رمز الاقتران بالأسفل واتصل. تقريرك يُحفظ على هذا الجهاز فقط.',
-  'Pairing token': 'رمز الاقتران', 'Connect & Run Full Scan': 'اتصل وشغّل الفحص الكامل',
+  'Pairing token': 'رمز الاقتران',
   'Scanning your device…': 'جارٍ فحص جهازك…',
   'Paste the pairing token printed by the scanner.': 'الصق رمز الاقتران الذي طبعه الفاحص.',
   'Invalid pairing token. Copy it exactly from the scanner window.': 'رمز اقتران غير صحيح. انسخه بالضبط من نافذة الفاحص.',
   'Could not reach the scanner. Make sure you launched it manually and it is still running.':
     'تعذر الوصول إلى الفاحص. تأكد أنك شغّلته يدويًا وأنه ما زال يعمل.',
   'Full report received and saved on this device': 'تم استلام التقرير الكامل وحفظه على هذا الجهاز',
-  'Storage': 'التخزين', 'wear': 'الاستهلاك', 'problem': 'مشكلة', 'module(s)': 'وحدة', 'cycles': 'دورة',
+  'wear': 'الاستهلاك', 'problem': 'مشكلة', 'module(s)': 'وحدة', 'cycles': 'دورة',
   'Unavailable in this scan': 'غير متاح في هذا الفحص',
   'Optional: I approve uploading this hardware summary (no files, no secrets, no identifiers) to get server insights. It is not stored on the server. Without this, nothing leaves my device.':
     'اختياري: أوافق على رفع ملخص الهاردوير هذا (بدون ملفات أو أسرار أو معرفات) للحصول على تحليل السيرفر. لا يُخزن على السيرفر. بدون هذا، لا شيء يغادر جهازي.',
@@ -143,6 +143,21 @@ const AR = {
   'kept privately on this device': 'محفوظ بخصوصية على هذا الجهاز',
   'No local report yet. Run a scan on the Full Scan page and your report will be kept here on your device.':
     'لا يوجد تقرير محلي بعد. شغّل فحصًا من صفحة الفحص الكامل وسيُحفظ تقريرك هنا على جهازك.',
+  'Off by default: Byte receives only your message and conversation history. If you turn this on, the required technical fields from your latest locally saved scan are sent to the project server and Google Gemini so Byte can explain them. Personal identifiers are not included. Turning it off keeps future messages local-report-free.':
+    'مغلق افتراضيًا: يتلقى Byte رسالتك وسجل المحادثة فقط. إذا فعّلته، تُرسل الحقول التقنية المطلوبة من أحدث فحص محفوظ محليًا إلى سيرفر المشروع وGoogle Gemini ليشرحها Byte. لا تُرفق معرفات شخصية. وإيقافه يجعل الرسائل التالية دون أي تقرير محلي.',
+  'Quick / Preliminary Device Check': 'فحص سريع / أولي للجهاز',
+  'Quick / Preliminary Device Check uses the old local agent when it is already running on this device, otherwise it falls back to the limited browser scan. It is not the deep hardware scan. For the complete report, use Full Scanner v2 below: download it, launch it manually, and paste its pairing token.':
+    'الفحص السريع / الأولي يستخدم الوكيل المحلي القديم إذا كان يعمل بالفعل على هذا الجهاز، وإلا يرجع إلى فحص المتصفح المحدود. ليس فحص الهاردوير العميق. للتقرير الكامل استخدم Full Scanner v2 بالأسفل: نزّله وشغّله يدويًا والصق رمز الاقتران.',
+  'Full Scanner v2 — deep hardware scan': 'Full Scanner v2 — فحص هاردوير عميق',
+  'This is the deep-scan path. Download Full Scanner v2, launch it yourself, then paste the pairing token it prints. Nothing runs or uploads without your approval.':
+    'هذا هو مسار الفحص العميق. نزّل Full Scanner v2 وشغّله بنفسك ثم الصق رمز الاقتران الذي يطبعه. لا شيء يعمل أو يُرفع دون موافقتك.',
+  'Connect & Run Full Scanner v2': 'اتصل وشغّل Full Scanner v2',
+  'Reports are stored only in this browser (IndexedDB) under a random local profile id. Nothing is uploaded unless you explicitly approve it. Byte also does not read or send your latest scan unless you turn on “Include my latest scan with this message”; when on, only required technical fields go to the project server and Google Gemini, without personal identifiers.':
+    'التقارير مخزنة فقط في هذا المتصفح (IndexedDB) تحت معرف ملف محلي عشوائي. لا شيء يُرفع إلا بموافقتك الصريحة. وByte لا يقرأ أو يرسل أحدث فحص إلا إذا فعّلت «إرفاق أحدث تقرير فحص مع هذه الرسالة»؛ وعند التفعيل تُرسل الحقول التقنية المطلوبة فقط إلى سيرفر المشروع وGoogle Gemini دون معرفات شخصية.',
+  'Byte privacy: your latest scan is not read or sent by default. It is attached only if you enable “Include my latest scan with this message”, which sends required technical fields to the project server and Google Gemini without personal identifiers.':
+    'خصوصية Byte: لا يُقرأ أحدث فحص ولا يُرسل افتراضيًا. يُرفق فقط إذا فعّلت «إرفاق أحدث تقرير فحص مع هذه الرسالة»، وعندها تُرسل الحقول التقنية المطلوبة إلى سيرفر المشروع وGoogle Gemini دون معرفات شخصية.',
+  'Byte explains your real saved report only when you explicitly attach it, and never invents measurements.':
+    'Byte يشرح تقريرك المحفوظ الحقيقي فقط عندما ترفقه صراحة، ولا يخترع قياسات أبدًا.',
 }
 
 // Backend analysis text is generated in Arabic. When English is selected,
