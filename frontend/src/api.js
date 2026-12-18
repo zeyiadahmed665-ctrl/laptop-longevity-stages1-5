@@ -39,13 +39,29 @@ export async function runHardwareScan() {
       const b = await navigator.getBattery?.()
       if (b) battery = { battery_percent: Math.round(b.level * 100), plugged: b.charging }
     } catch { /* battery API unavailable */ }
+    let gpu = ''
+    try {
+      const adapter = await navigator.gpu?.requestAdapter()
+      const info = adapter?.info || {}
+      gpu = [info.vendor, info.architecture, info.device].filter(Boolean).join(' ')
+      if (!gpu) {
+        const gl = document.createElement('canvas').getContext('webgl')
+        const ext = gl?.getExtension('WEBGL_debug_renderer_info')
+        gpu = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : ''
+      }
+    } catch { /* GPU info unavailable */ }
+    let storage = {}
+    try {
+      const est = await navigator.storage?.estimate()
+      if (est?.quota) storage = { storage_quota_gb: Math.round(est.quota / 1e9), storage_used_gb: Math.round((est.usage || 0) / 1e9) }
+    } catch { /* storage estimate unavailable */ }
     const res = await fetch('/api/browser-scan', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         cores: navigator.hardwareConcurrency || null,
         memory_gb: navigator.deviceMemory || null,
-        platform: navigator.platform || '',
+        platform: navigator.platform || '', gpu, ...storage,
         ...battery,
       }),
     })
