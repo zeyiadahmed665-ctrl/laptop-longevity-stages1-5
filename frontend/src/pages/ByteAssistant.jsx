@@ -340,6 +340,7 @@ export default function ByteAssistant() {
         <input
           type="checkbox"
           checked={includeLatestScan}
+          disabled={sending}
           onChange={(e) => setIncludeLatestScan(e.target.checked)}
           className="mt-0.5 h-4 w-4 shrink-0 accent-blue-600"
         />
