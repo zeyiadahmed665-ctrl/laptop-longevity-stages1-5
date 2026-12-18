@@ -5,6 +5,7 @@ import { runHardwareScan, runBrowserScan, detectVisitor, startSecurityScan, secu
 import { reportStore } from '../reportsDb.js'
 import { normalizeScan, saveScan, latestScan } from '../scanReport.js'
 import { statusStyle } from '../status.js'
+import HardwareRows from '../components/HardwareRows.jsx'
 
 // Full Scan page (public platform).
 // - The visitor's own device is scanned, never the server's hardware.
@@ -267,6 +268,7 @@ export default function FullScan() {
         </div>
       )}
 
+      {result?.components && <HardwareRows scan={result} />}
       <p className="mt-7 max-w-3xl text-[13.5px] leading-relaxed text-slate-400">
         {t('Quick / Preliminary Device Check uses the old local agent when it is already running on this device, otherwise it falls back to the limited browser scan. It is not the deep hardware scan. For the complete report, use Full Scanner v2 below: download it, launch it manually, and paste its pairing token.')}
       </p>
@@ -325,6 +327,9 @@ export default function FullScan() {
         </div>
         <p className="mt-3 text-[13px] text-slate-500">
           {t('The Full Scanner reads CPU model/cores, RAM, GPU, storage, battery charge/health, disk SMART/wear and temperatures when your system and tools allow it; anything it cannot read is shown as unavailable with the reason. It needs Python 3 (python.org on Windows/macOS). The pairing token is single-use and expires in 10 minutes.')}
+        </p>
+        <p className="mt-3 text-[13px] text-amber-200">
+          {t('Honest limit: a browser cannot run Python or read deep hardware in RAM. The closest real version is this single self-contained file: standard library only, no libraries to install, runs temporarily on your device, listens only on 127.0.0.1, exits after the scan, and stores nothing except the report you save in this browser.')}
         </p>
         <ol className="mt-4 list-decimal space-y-1 ps-5 text-[13.5px] text-slate-400">
           <li>{t('Download the script plus your system launcher into the same folder.')}</li>
