@@ -67,6 +67,61 @@ const AR = {
   'Delete this conversation permanently?': 'حذف هذه المحادثة نهائيًا؟',
   'CRITICAL': 'حرج', 'WARNING': 'تحذير', 'HEALTHY': 'سليم', 'INFO': 'معلومة',
   'RUNNING': 'جارٍ', 'DONE': 'تم', 'UNAVAILABLE': 'غير متاح', 'FAILED': 'فشل', 'WAITING': 'انتظار',
+  'Scan your own laptop from this page. Your report stays on your device.': 'افحص لابتوبك من هذه الصفحة. تقريرك يبقى على جهازك.',
+  'Detected device': 'الجهاز المكتشف', 'logical cores': 'نواة منطقية', 'physical': 'فعلية',
+  'we scan this device, never the server': 'نفحص هذا الجهاز، لا السيرفر أبدًا',
+  'Preliminary Browser Scan': 'فحص متصفح أولي',
+  'Preliminary browser scan (not a full hardware scan): RAM and storage are estimates; battery health, disk wear, and CPU temperature are unavailable in a browser. Download the Full Scanner below for the complete report.':
+    'فحص متصفح أولي (ليس فحص هاردوير كاملًا): الرامات والتخزين تقديريان؛ صحة البطارية واستهلاك القرص وحرارة المعالج غير متاحة في المتصفح. نزّل الفاحص الكامل بالأسفل للتقرير الكامل.',
+  'You are offline: values were read locally; server analysis and Byte need internet.':
+    'أنت دون إنترنت: قُرئت القيم محليًا؛ تحليل السيرفر وByte يحتاجان إنترنت.',
+  'measured': 'مقاس', 'estimated': 'تقديري', 'unavailable': 'غير متاح',
+  'visitor_os': 'نظام التشغيل', 'cores': 'الأنوية', 'ram_gb': 'الرامات (GB)', 'gpu': 'كارت الشاشة',
+  'battery_charge_percent': 'شحن البطارية %', 'battery_health_percent': 'صحة البطارية %',
+  'storage_quota_gb': 'حصة تخزين المتصفح (GB)', 'cpu_temperature': 'حرارة المعالج',
+  'disk_smart_wear': 'SMART/استهلاك القرص',
+  'browser caps reported RAM at 8 GB': 'المتصفح يحد الرامات المعروضة عند 8GB',
+  'browsers cannot read battery health': 'المتصفح لا يستطيع قراءة صحة البطارية',
+  'browser storage quota, not real disk size': 'حصة تخزين المتصفح، ليست حجم القرص الحقيقي',
+  'browsers cannot read CPU temperature': 'المتصفح لا يستطيع قراءة حرارة المعالج',
+  'browsers cannot read SMART/disk wear': 'المتصفح لا يستطيع قراءة SMART/استهلاك القرص',
+  'My saved reports (this device only)': 'تقاريري المحفوظة (هذا الجهاز فقط)',
+  'Saved locally in your browser (IndexedDB). They are not uploaded to any server and stay here when you reopen the site.':
+    'محفوظة محليًا في متصفحك (IndexedDB). لا تُرفع لأي سيرفر وتبقى هنا عند إعادة فتح الموقع.',
+  'No saved reports yet. Run a scan and it will be kept here.': 'لا توجد تقارير محفوظة بعد. شغّل فحصًا وسيُحفظ هنا.',
+  'browser': 'فحص متصفح', 'full-scanner': 'فاحص كامل', 'local-agent': 'وكيل محلي',
+  'Open': 'فتح', 'Delete': 'حذف',
+  'Download Full Scanner': 'تنزيل الفاحص الكامل', 'Scanner script (Python)': 'سكربت الفاحص (Python)',
+  'For the complete hardware report, download the scanner, launch it yourself, then paste the pairing token it prints. Nothing runs or uploads without your approval.':
+    'للتقرير الكامل، نزّل الفاحص وشغّله بنفسك ثم الصق رمز الاقتران الذي يطبعه. لا شيء يعمل أو يُرفع دون موافقتك.',
+  'The Full Scanner reads CPU model/cores, RAM, GPU, storage, battery charge/health, disk SMART/wear and temperatures when your system and tools allow it; anything it cannot read is shown as unavailable with the reason. It needs Python 3 (python.org on Windows/macOS). The pairing token is single-use and expires in 10 minutes.':
+    'الفاحص الكامل يقرأ موديل/أنوية المعالج والرامات وكارت الشاشة والتخزين وشحن/صحة البطارية وSMART/استهلاك القرص والحرارة عندما يسمح نظامك وأدواتك؛ وما لا يستطيع قراءته يظهر غير متاح مع السبب. يحتاج Python 3. رمز الاقتران لمرة واحدة وينتهي بعد 10 دقائق.',
+  'Download the script plus your system launcher into the same folder.': 'نزّل السكربت ومشغّل نظامك في نفس المجلد.',
+  'Launch the launcher yourself (Linux: sh full-scanner-linux.sh · Windows: double-click the .bat · macOS: double-click the .command).':
+    'شغّل المشغّل بنفسك (لينكس: sh full-scanner-linux.sh · ويندوز: انقر مرتين على .bat · ماك: انقر مرتين على .command).',
+  'Paste the pairing token it prints below and connect. Your report is saved on this device only.':
+    'الصق رمز الاقتران بالأسفل واتصل. تقريرك يُحفظ على هذا الجهاز فقط.',
+  'Pairing token': 'رمز الاقتران', 'Connect & Run Full Scan': 'اتصل وشغّل الفحص الكامل',
+  'Scanning your device…': 'جارٍ فحص جهازك…',
+  'Paste the pairing token printed by the scanner.': 'الصق رمز الاقتران الذي طبعه الفاحص.',
+  'Invalid pairing token. Copy it exactly from the scanner window.': 'رمز اقتران غير صحيح. انسخه بالضبط من نافذة الفاحص.',
+  'Could not reach the scanner. Make sure you launched it manually and it is still running.':
+    'تعذر الوصول إلى الفاحص. تأكد أنك شغّلته يدويًا وأنه ما زال يعمل.',
+  'Full report received and saved on this device': 'تم استلام التقرير الكامل وحفظه على هذا الجهاز',
+  'Storage': 'التخزين', 'wear': 'الاستهلاك', 'problem': 'مشكلة', 'module(s)': 'وحدة', 'cycles': 'دورة',
+  'Unavailable in this scan': 'غير متاح في هذا الفحص',
+  'Optional: I approve uploading this hardware summary (no files, no secrets, no identifiers) to get server insights. It is not stored on the server. Without this, nothing leaves my device.':
+    'اختياري: أوافق على رفع ملخص الهاردوير هذا (بدون ملفات أو أسرار أو معرفات) للحصول على تحليل السيرفر. لا يُخزن على السيرفر. بدون هذا، لا شيء يغادر جهازي.',
+  'Upload for insights': 'رفع للتحليل',
+  'Upload failed. Your report is still saved locally on this device.': 'فشل الرفع. تقريرك ما زال محفوظًا محليًا على هذا الجهاز.',
+  'Insights received. The server did not store your report.': 'تم استلام التحليل. السيرفر لم يخزن تقريرك.',
+  'Security scan needs the local agent': 'فحص الأمان يحتاج الوكيل المحلي',
+  'You are on the public website: we scan your device, never the server.':
+    'أنت على الموقع العام: نفحص جهازك، لا السيرفر أبدًا.',
+  'Run a preliminary browser scan or download the Full Scanner for the complete report.':
+    'شغّل فحص متصفح أوليًا أو نزّل الفاحص الكامل للتقرير الكامل.',
+  'Your latest saved report': 'آخر تقرير محفوظ لك', 'is kept on this device.': 'محفوظ على هذا الجهاز.',
+  'Public website': 'الموقع العام',
 }
 
 // Backend analysis text is generated in Arabic. When English is selected,
