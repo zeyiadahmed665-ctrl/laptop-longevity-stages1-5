@@ -194,7 +194,7 @@ def chart_risks(risks: pd.DataFrame) -> bytes:
 
 
 EN_COMP = {"cpu": "CPU", "gpu": "GPU", "ram": "RAM", "battery": "Battery", "ssd": "Storage", "thermal": "Thermal"}
-EN_RISK = ["Battery", "Storage", "Thermal paste", "Fans", "Silicon (CPU/GPU)"]
+EN_RISK = ["Battery", "Storage wear (measured)", "SMART failure predicted", "High CPU temperature (measured)"]
 
 
 def _english_names(frs: dict) -> None:
@@ -202,26 +202,26 @@ def _english_names(frs: dict) -> None:
     comp = frs["components"]
     comp["title_en"] = [EN_COMP.get(k, k) for k in comp.index]
     r = frs["risks"]
-    r["name_en"] = [("Battery" if "بطار" in n else "Storage" if "SSD" in n else "Thermal paste" if "المعجون" in n
-                     else "Fans" if "المراوح" in n else "Silicon (CPU/GPU)") for n in r["name"]]
+    r["name_en"] = [("Battery" if "بطار" in n else "SMART failure predicted" if "SMART" in n
+                     else "High CPU temperature (measured)" if "حرارة" in n
+                     else "Storage wear (measured)") for n in r["name"]]
 
 
 # ───────────────────────── Public API ─────────────────────────
 AR_TO_EN = [
     ("البطارية أقل من حد الاستبدال (70%)", "Battery below replacement threshold (70%)"),
     ("البطارية (تصل 70% سعة)", "Battery (reaching 70% capacity)"),
-    ("الـ SSD/HDD (استهلاك 90% عمر)", "SSD/HDD (90% life consumed)"),
-    ("المعجون الحراري (استبدال)", "Thermal paste (replacement)"),
-    ("المراوح (صيانة/استبدال)", "Fans (maintenance/replacement)"),
-    ("السيليكون (CPU/GPU)", "Silicon (CPU/GPU)"),
     ("صحة حالية", "current health"), ("% صحة", "% health"), ("دورة", "cycles"),
     ("متاح", "available"), ("فاضي", "free"), ("كتابة", "written"), ("تقدير", "estimate"),
     ("غير معروف", "Unknown"), ("منفصل", "Discrete"), ("مدمج", "Integrated"),
     ("نواة", "cores"), ("ساعة/يوم", "h/day"), ("TBW مقدّر", "estimated TBW"),
     ("TBW فعلي", "actual TBW"), ("فئة معالج متوسط", "mid-range CPU class"),
     ("معالج متوسط", "mid-range CPU"), ("متوسط", "mid-range"), ("من dxdiag", "from dxdiag"),
-    ("من الفئة", "from class"), ("عمر السيليكون", "silicon life"), ("سنة", "years"),
-    ("الحرارة تقدير", "thermal estimate"), ("من", "of"),
+    ("استهلاك القرص (Wear مقاس)", "Disk wear (measured)"),
+    ("SMART يتوقع فشل القرص", "SMART predicts disk failure"),
+    ("حرارة معالج مرتفعة (مقاسة)", "High CPU temperature (measured)"),
+    ("صحة مقاسة حالية", "measured current health"), ("Wear مقاس", "measured wear"),
+    ("سنة", "years"), ("من", "of"),
     ("المعالج", "CPU"), ("كارت الشاشة", "GPU"), ("الرامات", "RAM"),
     ("البطارية", "Battery"), ("التخزين", "Storage"), ("الحرارة", "Thermal"),
 ]

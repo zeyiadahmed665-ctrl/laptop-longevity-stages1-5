@@ -5,6 +5,7 @@
 // unavailable; reports are kept locally (reportsDb.js) and uploaded
 // only with explicit consent.
 import { reportStore } from './reportsDb.js'
+import { normalizeScan } from './scanReport.js'
 
 const LOCAL_AGENT = 'http://127.0.0.1:8000'
 async function agentFetch(path, opts) {
@@ -236,11 +237,31 @@ export async function askByte(message, history = [], options = {}) {
       const storeFactory = options.reportStoreFactory || reportStore
       const latest = await storeFactory().latest()
       if (latest?.payload) {
+        // Normalize first so Byte explains the SAME canonical scan the
+        // Dashboard/Full Scan/Health Report show, whatever its origin.
+        const scan = normalizeScan(latest.payload, latest.kind, latest.createdAt)
+        const report = sanitizeByteScanContext(scan?.raw || latest.payload)
+        if (scan) {
+          report.health = {
+            score: scan.health.score, status: scan.health.status,
+            insufficient: scan.health.insufficient,
+            measured_components: scan.health.measuredComponents,
+            explanation: scan.health.explanation.en,
+          }
+          report.components = Object.fromEntries(Object.entries(scan.components).map(([k, c]) => [k, {
+            value: c.value, score: c.score, kind: c.kind, category: c.category, basis: c.basis.en,
+            health_percent: c.healthPercent ?? null, wear_percent: c.wearPercent ?? null,
+            temp_c: c.tempC ?? null,
+          }]))
+          report.insights = scan.insights.map((i) => i.en)
+          report.recommendations = scan.recommendations.map((i) => i.en)
+          report.unavailable = scan.unavailable
+        }
         context = {
           source: 'latest local scan explicitly attached by the user',
           kind: ['browser', 'full-scanner', 'local-agent'].includes(latest.kind)
             ? latest.kind : 'local-scan',
-          report: sanitizeByteScanContext(latest.payload),
+          report,
         }
       }
     } catch { /* IndexedDB unavailable: send the message without a scan. */ }
