@@ -50,7 +50,7 @@ IS_CLOUD = bool(os.environ.get("VERCEL") or os.environ.get("LLM_CLOUD"))
 
 # ───────────────────────── security: the local agent only talks to local pages ─────────────────────────
 LOCAL_ORIGIN_RE = r"^https?://(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$"
-EXTRA_ORIGINS = [o.strip() for o in os.environ.get("LLM_ALLOWED_ORIGINS", "").split(",") if o.strip()]
+EXTRA_ORIGINS = [o.strip() for o in os.environ.get("LLM_ALLOWED_ORIGINS", "https://laptop-longevity-stages1-5.vercel.app,https://laptop-longevity-zeyaid.vercel.app").split(",") if o.strip()]
 
 app = FastAPI(title="Laptop Longevity Master", version=VERSION)
 

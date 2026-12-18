@@ -1,8 +1,19 @@
 // All backend calls live here, so components stay simple.
 // In development Vite proxies /api to FastAPI on port 8000.
 
+const LOCAL_AGENT = 'http://127.0.0.1:8000'
+async function agentFetch(path, opts) {
+  try {
+    const r = await fetch(path, opts)
+    if (r.ok) return r
+    throw new Error('cloud')
+  } catch {
+    return fetch(LOCAL_AGENT + path, opts)
+  }
+}
+
 export async function fetchLocal() {
-  const res = await fetch('/api/local')
+  const res = await agentFetch('/api/local')
   if (!res.ok) throw new Error('Local readings unavailable')
   return res.json()
 }
@@ -10,21 +21,21 @@ export async function fetchLocal() {
 export async function fetchAnalysis() {
   const form = new FormData()
   form.append('use_local', '1')
-  const res = await fetch('/api/analyze', { method: 'POST', body: form })
+  const res = await agentFetch('/api/analyze', { method: 'POST', body: form })
   if (!res.ok) throw new Error('Analysis unavailable')
   return res.json()
 }
 
 // Real one-click hardware scan of this machine.
 export async function runHardwareScan() {
-  const res = await fetch('/api/scan', { method: 'POST' })
+  const res = await agentFetch('/api/scan', { method: 'POST' })
   if (!res.ok) throw new Error('Hardware scan failed')
   return res.json()
 }
 
 // Security scan runs as a backend job; we poll its real status.
 export async function startSecurityScan() {
-  const res = await fetch('/api/security/start', {
+  const res = await agentFetch('/api/security/start', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ mode: 'quick' }),
@@ -34,7 +45,7 @@ export async function startSecurityScan() {
 }
 
 export async function securityStatus() {
-  const res = await fetch('/api/security/status')
+  const res = await agentFetch('/api/security/status')
   if (!res.ok) throw new Error('Security status unavailable')
   return res.json()
 }
