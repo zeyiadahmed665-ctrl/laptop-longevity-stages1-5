@@ -731,6 +731,175 @@ def download_agent():
                     headers={"Content-Disposition": "attachment; filename=laptop-longevity-agent.zip"})
 
 
+# ── Public website + local Full Scanner ──────────────────────────────────
+# Downloads are plain scripts the visitor launches manually; nothing runs
+# silently. Results reach the website only via the scanner's localhost
+# pairing-token endpoint, and are uploaded here only with explicit consent.
+_SCANNER_FILES = {
+    "full_scanner.py": "text/x-python",
+    "full-scanner-linux.sh": "application/x-sh",
+    "full-scanner-windows.bat": "application/octet-stream",
+    "full-scanner-macos.command": "application/x-sh",
+}
+
+
+@app.get("/download/{name}")
+def download_scanner(name: str):
+    if name not in _SCANNER_FILES:
+        raise HTTPException(404, "not found")
+    fp = os.path.join(BASE, "scanner_downloads", name)
+    if not os.path.isfile(fp):
+        raise HTTPException(404, "not found")
+    return FileResponse(fp, media_type=_SCANNER_FILES[name], filename=name)
+
+
+@app.post("/api/full-scan-report")
+async def full_scan_report(request: Request):
+    """Consented upload of a Full Scanner result. Validated + sanitized,
+    never stored, no identifiers accepted. The website keeps the report
+    locally (IndexedDB) by default; this endpoint only runs when the user
+    explicitly approves uploading for server-side insights."""
+    try:
+        data = await request.json()
+    except Exception:
+        raise HTTPException(400, "bad json")
+    if not isinstance(data, dict) or data.get("consent") is not True:
+        raise HTTPException(400, "explicit consent required")
+    rep = data.get("report")
+    if not isinstance(rep, dict) or rep.get("scanner") != "laptop-longevity-full-scanner":
+        raise HTTPException(400, "invalid report")
+    if len(json.dumps(rep)) > 16384:
+        raise HTTPException(413, "report too large")
+    def num(k, lo, hi, src=None):
+        src = rep if src is None else src
+        v = src.get(k)
+        if v is None:
+            return None
+        # bool is an int subclass; strings/out-of-range are invalid data, not
+        # silently-dropped fields.
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
+            raise HTTPException(400, f"invalid field: {k}")
+        return float(v)
+    def text(k, limit, src=None):
+        src = rep if src is None else src
+        v = src.get(k)
+        if v is None:
+            return None
+        if not isinstance(v, str):
+            raise HTTPException(400, f"invalid field: {k}")
+        return v[:limit]
+    bat = rep.get("battery") if isinstance(rep.get("battery"), dict) else {}
+    if rep.get("battery") is not None and not isinstance(rep.get("battery"), dict):
+        raise HTTPException(400, "invalid field: battery")
+    disk_in = rep.get("disk") if isinstance(rep.get("disk"), dict) else {}
+    if rep.get("disk") is not None and not isinstance(rep.get("disk"), dict):
+        raise HTTPException(400, "invalid field: disk")
+    gpus_in = rep.get("gpus") if isinstance(rep.get("gpus"), list) else []
+    if rep.get("gpus") is not None and not isinstance(rep.get("gpus"), list):
+        raise HTTPException(400, "invalid field: gpus")
+    gpus = []
+    for g in gpus_in[:4]:
+        if not isinstance(g, dict):
+            raise HTTPException(400, "invalid field: gpus")
+        gpus.append({"name": text("name", 120, g), "vram_gb": num("vram_gb", 0, 256, g),
+                     "temp_c": num("temp_c", 0, 125, g)})
+    smart_ok = disk_in.get("smart_ok")
+    if smart_ok is not None and not isinstance(smart_ok, bool):
+        raise HTTPException(400, "invalid field: disk.smart_ok")
+    clean = {
+        "os": text("os", 30) or "", "os_release": text("os_release", 60),
+        "arch": text("arch", 20) or "", "model": text("model", 120),
+        "cpu_model": text("cpu_model", 120),
+        "cpu_cores_logical": num("cpu_cores_logical", 1, 512),
+        "cpu_cores_physical": num("cpu_cores_physical", 1, 512),
+        "cpu_temp_c": num("cpu_temp_c", 0, 125),
+        "ram_gb": num("ram_gb", 0.25, 2048),
+        "ram_modules": num("ram_modules", 1, 64), "ram_type": text("ram_type", 16),
+        "ram_speed_mhz": num("ram_speed_mhz", 100, 20000),
+        "gpus": gpus,
+        "storage_total_gb": num("storage_total_gb", 1, 100000),
+        "storage_free_gb": num("storage_free_gb", 0, 100000),
+        "disk": {
+            "name": text("name", 120, disk_in), "type": text("type", 16, disk_in),
+            "size_gb": num("size_gb", 1, 100000, disk_in),
+            "wear_percent": num("wear_percent", 0, 100, disk_in),
+            "power_on_hours": num("power_on_hours", 0, 1000000, disk_in),
+            "temp_c": num("temp_c", 0, 125, disk_in),
+            "written_tb": num("written_tb", 0, 100000, disk_in),
+            "errors": num("errors", 0, 1000000000, disk_in),
+            "smart_ok": smart_ok, "smart_reason": text("smart_reason", 80, disk_in),
+            "health_status": text("health_status", 40, disk_in),
+        },
+        "battery_charge_percent": num("charge_percent", 0, 100, bat),
+        "battery_health_percent": num("health_percent", 0, 150, bat),
+        "battery_cycles": num("cycles", 0, 100000, bat),
+        "battery_status": text("status", 30, bat),
+    }
+    # Insights/recommendations from measured values only, bilingual.
+    insights, recommendations = [], []
+    def add(en, ar, rec_en=None, rec_ar=None):
+        insights.append({"en": en, "ar": ar})
+        if rec_en:
+            recommendations.append({"en": rec_en, "ar": rec_ar})
+    bh = clean["battery_health_percent"]
+    if bh is not None and bh <= 70:
+        add(f"Battery health {bh}% is at/below the 70% replacement threshold.",
+            f"صحة البطارية {bh}% عند أو أقل من حد الاستبدال 70%.",
+            "Replace the battery as soon as possible; keep a backup of important files.",
+            "استبدل البطارية في أقرب وقت، واحتفظ بنسخة احتياطية من ملفاتك المهمة.")
+    elif bh is not None and bh < 85:
+        add(f"Battery health {bh}% shows noticeable wear.",
+            f"صحة البطارية {bh}% تُظهر تآكلًا ملحوظًا.",
+            "Limit charging to 80% if your laptop supports it and avoid high heat.",
+            "حدّد الشحن عند 80% إن أمكن وتجنب الحرارة العالية.")
+    if clean["storage_total_gb"] and clean["storage_free_gb"] is not None \
+            and clean["storage_free_gb"] / clean["storage_total_gb"] < 0.1:
+        add("Storage is over 90% full.", "التخزين ممتلئ بأكثر من 90%.",
+            "Free up space or move large files; a nearly full SSD slows down and wears faster.",
+            "حرّر مساحة أو انقل الملفات الكبيرة؛ امتلاء SSD يبطئه ويزيد تآكله.")
+    if clean["ram_gb"] is not None and clean["ram_gb"] < 8:
+        add(f"RAM is {clean['ram_gb']} GB, under 8 GB.", f"الرامات {clean['ram_gb']}GB، أقل من 8GB.",
+            "Upgrading RAM (if the model allows) is usually the cheapest speed improvement.",
+            "ترقية الرامات (إن سمح الموديل) عادة أرخص تحسين للسرعة.")
+    wear = clean["disk"]["wear_percent"]
+    if wear is not None and wear >= 80:
+        add(f"Disk wear is {wear}% of rated life.", f"استهلاك القرص {wear}% من عمره المقدر.",
+            "Back up now and plan a disk replacement.", "خذ نسخة احتياطية الآن وخطط لاستبدال القرص.")
+    if clean["disk"]["smart_ok"] is False:
+        add("SMART reports a disk problem (failure predicted).",
+            "SMART يفيد بوجود مشكلة في القرص (فشل متوقع).",
+            "Back up immediately and replace the disk.", "انسخ ملفاتك فورًا واستبدل القرص.")
+    if clean["cpu_temp_c"] is not None and clean["cpu_temp_c"] >= 90:
+        add(f"CPU temperature is {clean['cpu_temp_c']}°C, very high.",
+            f"حرارة المعالج {clean['cpu_temp_c']}° مئوية، مرتفعة جدًا.",
+            "Clean fans/vents and consider new thermal paste.",
+            "نضّف المراوح والمداخل وفكّر في تغيير المعجون الحراري.")
+    # Unavailable is derived from what was actually measured, never assumed.
+    unavailable = []
+    if not clean["cpu_model"]:
+        unavailable.append("CPU model")
+    if clean["cpu_temp_c"] is None:
+        unavailable.append("CPU temperature")
+    if not gpus:
+        unavailable.append("GPU")
+    if wear is None and clean["disk"]["smart_ok"] is None:
+        unavailable.append("disk SMART/wear")
+    if bh is None:
+        unavailable.append("battery health")
+    if clean["battery_charge_percent"] is None:
+        unavailable.append("battery charge")
+    reasons = rep.get("unavailable_reasons") if isinstance(rep.get("unavailable_reasons"), dict) else {}
+    unavailable_reasons = {k: str(reasons[k])[:200] for k in unavailable
+                           if isinstance(reasons.get(k), str)}
+    measured = [k for k in ("cpu_model", "cpu_cores_logical", "cpu_cores_physical",
+                            "cpu_temp_c", "ram_gb", "gpus", "storage_total_gb",
+                            "storage_free_gb", "disk", "battery_health_percent")
+                if clean.get(k) not in (None, [], {})]
+    return {"ok": True, "stored": False, "report": clean, "insights": insights,
+            "recommendations": recommendations, "unavailable": unavailable,
+            "unavailable_reasons": unavailable_reasons, "measured": measured}
+
+
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 async def _read_upload(upload):
@@ -826,9 +995,39 @@ async def browser_scan(request: Request):
     if mem and mem >= 8:
         res["notes"].append("المتصفح بيعرض الرامات بحد أقصى 8GB، فالرقم ممكن يكون أقل من الحقيقي.")
     res["mode"] = "browser"
+    # Preliminary browser scan of the VISITOR's device only (never the
+    # server's hardware). Every value is labelled measured / estimated /
+    # unavailable; CPU temperature, battery health and SMART can never be
+    # read by a browser and are never invented.
+    res["source_labels"] = {"cores": "measured", "gpu": "measured (browser-reported name)",
+                            "ram_gb": "estimated (browser-capped at 8 GB)",
+                            "battery": "charge measured, health unavailable",
+                            "storage": "estimated browser quota, not disk size"}
+    res["unavailable"] = ["battery health", "disk SMART/wear", "CPU model",
+                          "CPU temperature", "real disk capacity"]
+    res["visitor_os"] = str(data.get("visitor_os") or "")[:40] or None
+    bat_pct = num("battery_percent", 0, 100)
+    res["fields"] = [
+        {"key": "visitor_os", "value": res["visitor_os"], "kind": "measured" if res["visitor_os"] else "unavailable"},
+        {"key": "cores", "value": spec.get("cores"), "kind": "measured" if spec.get("cores") else "unavailable"},
+        {"key": "ram_gb", "value": spec.get("ram_gb"), "kind": "estimated" if spec.get("ram_gb") else "unavailable",
+         "note": "browser caps reported RAM at 8 GB"},
+        {"key": "gpu", "value": gpu or None, "kind": "measured" if gpu else "unavailable"},
+        {"key": "battery_charge_percent", "value": bat_pct,
+         "kind": "measured" if bat_pct is not None else "unavailable"},
+        {"key": "battery_health_percent", "value": None, "kind": "unavailable",
+         "note": "browsers cannot read battery health"},
+        {"key": "storage_quota_gb", "value": num("storage_quota_gb", 0, 100000),
+         "kind": "estimated", "note": "browser storage quota, not real disk size"},
+        {"key": "cpu_temperature", "value": None, "kind": "unavailable",
+         "note": "browsers cannot read CPU temperature"},
+        {"key": "disk_smart_wear", "value": None, "kind": "unavailable",
+         "note": "browsers cannot read SMART/disk wear"},
+    ]
     res["device_info"] = [{"k": k, "v": str(v), "src": "المتصفح"} for k, v in
                           (("الموديل", spec.get("model")), ("النظام", spec.get("os")), ("كارت الشاشة", gpu),
-                           ("الأنوية (منطقية)", spec.get("cores")), ("الرامات (تقريبي)", spec.get("ram_gb"))) if v]
+                           ("الأنوية (منطقية)", spec.get("cores")), ("الرامات (تقريبي)", spec.get("ram_gb")),
+                           ("التخزين (حصة المتصفح، تقديري)", data.get("storage_quota_gb"))) if v]
     return res
 
 

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import Sidebar from './components/Sidebar.jsx'
 import Dashboard from './pages/Dashboard.jsx'
-import Placeholder from './pages/Placeholder.jsx'
+import { Settings, About } from './pages/SettingsAbout.jsx'
 import FullScan from './pages/FullScan.jsx'
 import HealthReport from './pages/HealthReport.jsx'
 import ByteAssistant from './pages/ByteAssistant.jsx'
@@ -21,8 +21,8 @@ export default function App() {
         {page === 'scan' && <FullScan />}
         {page === 'report' && <HealthReport />}
         {page === 'byte' && <ByteAssistant />}
-        {page === 'settings' && <Placeholder title="Settings" stage="a later stage" />}
-        {page === 'about' && <Placeholder title="About" stage="a later stage" />}
+        {page === 'settings' && <Settings />}
+        {page === 'about' && <About />}
       </main>
     </div>
     </LangProvider>

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useLang } from '../i18n.jsx'
 import { Cpu, MemoryStick, HardDrive, BatteryCharging, Zap } from 'lucide-react'
-import { fetchLocal, fetchAnalysis } from '../api.js'
+import { fetchLocal, fetchAnalysis, detectVisitor } from '../api.js'
+import { reportStore } from '../reportsDb.js'
 import { statusStyle } from '../status.js'
 
 // Dashboard wired to real backend data:
@@ -11,6 +12,8 @@ import { statusStyle } from '../status.js'
 export default function Dashboard({ onSelect }) {
   const { t, tb } = useLang()
   const [state, setState] = useState({ status: 'loading' })
+  const [visitor, setVisitor] = useState(null)
+  const [latestLocal, setLatestLocal] = useState(null)
 
   async function load() {
     setState({ status: 'loading' })
@@ -22,7 +25,13 @@ export default function Dashboard({ onSelect }) {
     }
   }
 
-  useEffect(() => { load() }, [])
+  useEffect(() => {
+    load()
+    // Public website: identify the visitor's device (never the server's)
+    // and restore their latest locally-saved report.
+    detectVisitor().then(setVisitor).catch(() => {})
+    reportStore().latest().then(setLatestLocal).catch(() => {})
+  }, [])
 
   const { local, analysis } = state
   const live = local?.live || {}
@@ -70,14 +79,20 @@ export default function Dashboard({ onSelect }) {
         </div>
         <span className="flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[13px] font-medium text-emerald-300">
           <span className="h-2 w-2 rounded-full bg-emerald-400" />
-          {state.status === 'error' ? t('Backend offline') : t('Online')}
+          {state.status === 'error' ? t('Public website') : t('Online')}
         </span>
       </div>
 
       {state.status === 'error' && (
         <div className="card mb-5 p-5 text-[14.5px] text-slate-300">
-          Could not reach the local backend. Make sure the Laptop Longevity server is running, then{' '}
-          <button onClick={load} className="font-semibold text-sky-400 underline">{t('try again')}</button>.
+          {t('You are on the public website: we scan your device, never the server.')}
+          {visitor && <> {t('Detected device')}: <b className="text-white">{visitor.visitor_os}</b>
+            {visitor.cores ? ` · ${visitor.cores} ${t('logical cores')}` : ''}
+            {visitor.memory_gb ? ` · ~${visitor.memory_gb} GB RAM (${t('estimated')})` : ''}
+            {visitor.battery_percent != null ? ` · ${t('Battery')} ${visitor.battery_percent}% ${t('charge')}` : ''}.</>}
+          {' '}{t('Run a preliminary browser scan or download the Full Scanner for the complete report.')}
+          {latestLocal && <> {t('Your latest saved report')} ({t(latestLocal.kind)},{' '}
+            {new Date(latestLocal.createdAt).toLocaleString()}) {t('is kept on this device.')}</>}
         </div>
       )}
 
@@ -140,7 +155,7 @@ export default function Dashboard({ onSelect }) {
           className="flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 text-[15px] font-semibold text-white transition-colors hover:bg-blue-500 focus:outline-none focus:ring-2 focus:ring-sky-400"
         >
           <Zap size={18} />
-          Run Full Scan
+          {t('Quick / Preliminary Device Check')}
         </button>
       </div>
     </div>
