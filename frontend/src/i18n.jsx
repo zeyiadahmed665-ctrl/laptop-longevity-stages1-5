@@ -143,8 +143,8 @@ const AR = {
   'kept privately on this device': 'محفوظ بخصوصية على هذا الجهاز',
   'No local report yet. Run a scan on the Full Scan page and your report will be kept here on your device.':
     'لا يوجد تقرير محلي بعد. شغّل فحصًا من صفحة الفحص الكامل وسيُحفظ تقريرك هنا على جهازك.',
-  'Off by default: Byte receives only your message and conversation history. If you turn this on, the required technical fields from your latest locally saved scan are sent to the project server and Google Gemini so Byte can explain them. Personal identifiers are not included. Turning it off keeps future messages local-report-free.':
-    'مغلق افتراضيًا: يتلقى Byte رسالتك وسجل المحادثة فقط. إذا فعّلته، تُرسل الحقول التقنية المطلوبة من أحدث فحص محفوظ محليًا إلى سيرفر المشروع وGoogle Gemini ليشرحها Byte. لا تُرفق معرفات شخصية. وإيقافه يجعل الرسائل التالية دون أي تقرير محلي.',
+  'Off by default: Byte receives only your message and conversation history. If you turn this on, the required technical fields from your latest locally saved scan are sent to the project server and Google Gemini so Byte can explain them. Personal identifiers are not included. It turns itself off after each message, and turning it off keeps future messages local-report-free.':
+    'مغلق افتراضيًا: يتلقى Byte رسالتك وسجل المحادثة فقط. إذا فعّلته، تُرسل الحقول التقنية المطلوبة من أحدث فحص محفوظ محليًا إلى سيرفر المشروع وGoogle Gemini ليشرحها Byte. لا تُرفق معرفات شخصية. ويُغلق تلقائيًا بعد كل رسالة، وإيقافه يجعل الرسائل التالية دون أي تقرير محلي.',
   'Quick / Preliminary Device Check': 'فحص سريع / أولي للجهاز',
   'Quick / Preliminary Device Check uses the old local agent when it is already running on this device, otherwise it falls back to the limited browser scan. It is not the deep hardware scan. For the complete report, use Full Scanner v2 below: download it, launch it manually, and paste its pairing token.':
     'الفحص السريع / الأولي يستخدم الوكيل المحلي القديم إذا كان يعمل بالفعل على هذا الجهاز، وإلا يرجع إلى فحص المتصفح المحدود. ليس فحص الهاردوير العميق. للتقرير الكامل استخدم Full Scanner v2 بالأسفل: نزّله وشغّله يدويًا والصق رمز الاقتران.',

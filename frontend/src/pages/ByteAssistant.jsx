@@ -222,11 +222,17 @@ export default function ByteAssistant() {
     const text = (textArg ?? input).trim()
     if (!text || sending) return
     const history = messages.map((m) => ({ from: m.from, text: m.text }))
+    const includeScanForThisMessage = includeLatestScan
+    // Consent is per message: reset immediately so the next message is
+    // local-report-free unless the user explicitly turns it on again.
+    setIncludeLatestScan(false)
     setMessages((m) => [...m, { from: 'user', text }])
     setInput('')
     setSending(true)
     try {
-      const reply = await askByte(text, history, { includeLatestScan })
+      const reply = await askByte(text, history, {
+        includeLatestScan: includeScanForThisMessage,
+      })
       setMessages((m) => [...m, { from: 'byte', text: reply }])
       setOptions(suggestionsFor(reply, text))
     } catch (err) {
@@ -344,7 +350,7 @@ export default function ByteAssistant() {
               : 'Include my latest scan with this message'}
           </span>
           <span className="mt-0.5 block text-slate-400">
-            {t('Off by default: Byte receives only your message and conversation history. If you turn this on, the required technical fields from your latest locally saved scan are sent to the project server and Google Gemini so Byte can explain them. Personal identifiers are not included. Turning it off keeps future messages local-report-free.')}
+            {t('Off by default: Byte receives only your message and conversation history. If you turn this on, the required technical fields from your latest locally saved scan are sent to the project server and Google Gemini so Byte can explain them. Personal identifiers are not included. It turns itself off after each message, and turning it off keeps future messages local-report-free.')}
           </span>
         </span>
       </label>
