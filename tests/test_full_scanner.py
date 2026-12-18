@@ -190,3 +190,48 @@ def test_windows_launcher_missing_python_message():
     bat = open(os.path.join(ROOT, "scanner_downloads", "full-scanner-windows.bat")).read()
     assert "Python 3 was not found" in bat and "python.org" in bat
     assert "Add python.exe to PATH" in bat
+
+
+def _post_raw(port, body, token=None, origin=GOOD_ORIGIN, extra=None):
+    import http.client
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    headers = {"Content-Type": "application/json", "Origin": origin}
+    if token: headers["X-Pairing-Token"] = token
+    if extra: headers.update(extra)
+    conn.request("POST", "/scan", body=body, headers=headers)
+    r = conn.getresponse(); r.read(); conn.close()
+    return r.status
+
+
+def test_invalid_request_does_not_consume_token():
+    mod = _scanner(); srv, port = _serve(mod)
+    try:
+        # Oversized body with the VALID token must not burn it.
+        assert _post_raw(port, b"x" * 5000, token=mod.TOKEN) == 413
+        # Malformed JSON with the valid token must not burn it.
+        assert _post_raw(port, b"{not json", token=mod.TOKEN) == 400
+        # Token still works exactly once afterwards.
+        assert _post(port, token=mod.TOKEN, origin=GOOD_ORIGIN)[0] == 200
+        assert _post(port, token=mod.TOKEN, origin=GOOD_ORIGIN)[0] == 401
+    finally:
+        srv.shutdown()
+
+
+def test_malformed_host_and_invalid_port_rejected():
+    mod = _scanner()
+    for bad in ("", None, "localhost:abc", "localhost:0", "localhost:99999",
+                "localhost:", "localhost:8765:1", "[::1", "[::1]x",
+                "[::1]:abc", "user@localhost", "localhost/path",
+                " localhost", "127.0.0.1:8765 ", "::1", "localhost:-1"):
+        assert mod.valid_host(bad) is False, bad
+    for good in ("localhost", "localhost:8765", "127.0.0.1", "127.0.0.1:8765",
+                 "[::1]", "[::1]:8765"):
+        assert mod.valid_host(good) is True, good
+    srv, port = _serve(mod)
+    try:
+        for bad_host in ("localhost:abc", "localhost:99999", "localhost:"):
+            assert _post(port, token=mod.TOKEN, origin=GOOD_ORIGIN, host=bad_host)[0] == 403, bad_host
+        # Rejected Host attempts did not consume the token.
+        assert _post(port, token=mod.TOKEN, origin=GOOD_ORIGIN)[0] == 200
+    finally:
+        srv.shutdown()

@@ -123,6 +123,38 @@ def collect():
     }
 
 
+def valid_host(host):
+    """Proper Host parsing: hostname[:port] or [ipv6][:port].
+
+    Rejects malformed values, userinfo, paths, whitespace, and invalid
+    ports instead of naively splitting on ':'.
+    """
+    if not host or host != host.strip() or any(ch in host for ch in " /@\\"):
+        return False
+    if host.startswith("["):
+        end = host.find("]")
+        if end == -1:
+            return False
+        name, rest = host[1:end], host[end + 1:]
+        if rest:
+            if not rest.startswith(":"):
+                return False
+            port = rest[1:]
+        else:
+            port = None
+    else:
+        if host.count(":") > 1:
+            return False
+        name, _, port = host.partition(":")
+        port = port or None
+        if ":" in host and not port:
+            return False
+    if port is not None:
+        if not port.isdigit() or not (1 <= int(port) <= 65535):
+            return False
+    return name in ("127.0.0.1", "localhost", "::1")
+
+
 def origin_allowed(origin):
     return bool(origin) and (origin in ALLOWED_ORIGINS or bool(LOCAL_ORIGIN_RE.match(origin)))
 
@@ -145,8 +177,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _guard(self):
         """Host (DNS-rebinding) + Origin (CSRF) checks. Returns origin or None."""
-        host = (self.headers.get("host") or "").split(":")[0].strip("[]")
-        if host not in ("127.0.0.1", "localhost", "::1"):
+        if not valid_host(self.headers.get("host")):
             self._send(403, {"detail": "forbidden host"}); return None
         origin = self.headers.get("origin")
         if origin and not origin_allowed(origin):
@@ -184,14 +215,26 @@ class Handler(BaseHTTPRequestHandler):
             self._send(403, {"detail": "origin required"}, origin); return
         if "application/json" not in (self.headers.get("content-type") or ""):
             self._send(415, {"detail": "json required"}, origin); return
+        # Validate request correctness BEFORE consuming the token, so an
+        # invalid/oversized request never burns the single-use token.
+        raw_length = self.headers.get("content-length")
+        try:
+            length = int(raw_length) if raw_length is not None else 0
+        except ValueError:
+            self._send(400, {"detail": "invalid content-length"}, origin); return
+        if length < 0:
+            self._send(400, {"detail": "invalid content-length"}, origin); return
+        if length > 4096:
+            self._send(413, {"detail": "body too large"}, origin); return
+        body = self.rfile.read(length) if length else b""
+        if body:
+            try:
+                json.loads(body)
+            except ValueError:
+                self._send(400, {"detail": "invalid json"}, origin); return
         ok, reason = PAIRING.consume(self.headers.get("x-pairing-token") or "")
         if not ok:
             self._send(401, {"detail": reason}, origin); return
-        length = int(self.headers.get("content-length") or 0)
-        if length > 4096:
-            self._send(413, {"detail": "body too large"}, origin); return
-        if length:
-            self.rfile.read(length)
         print("Scan requested from the website and approved by your token. Scanning…")
         self._send(200, collect(), origin)
 
