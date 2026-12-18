@@ -15,7 +15,7 @@
 Latest audit commit: a82c554 (images fixed, docs updated); comparison 27 ahead / 22 behind main 8133340.
 
 ## Current state (supersedes older references above)
-- Branch: release/consistent-scan, head b690732, base main 8133340, comparison 3 ahead / 0 behind.
+- Branch: release/consistent-scan, head c908216, base main 8133340, comparison 4 ahead / 0 behind.
 - PR #10 open, mergeable clean. PR #9 closed superseded.
 - Tests locally executed: Python 88 passed, Node 18 passed, UI 20/20. No GitHub Actions CI run; Vercel status is not CI.
 - Limitations: live Gemini untested, Windows/macOS real hardware untested.
