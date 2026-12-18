@@ -4,6 +4,7 @@ import { Download, Loader2, Lightbulb, Wrench } from 'lucide-react'
 import { fetchAnalysis, exportReport } from '../api.js'
 import { loadCurrentScan } from '../scanReport.js'
 import { statusStyle } from '../status.js'
+import HardwareRows from '../components/HardwareRows.jsx'
 
 // Health Report reads the SAME latest saved canonical scan as Dashboard
 // and Full Scan. Insights/recommendations come only from measured values;
@@ -197,6 +198,7 @@ export default function HealthReport() {
             </div>
           </div>
 
+          <HardwareRows scan={scan} />
           {(scan.fields || []).length > 0 && (
             <div className="card mt-5 p-6">
               <h2 className="mb-3 text-[16px] font-semibold">{t('Scan evidence')}</h2>

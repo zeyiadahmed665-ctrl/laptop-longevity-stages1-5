@@ -31,7 +31,7 @@ const AR = {
   'Latest saved scan': 'آخر فحص محفوظ', 'Showing your latest scan': 'يُعرض آخر فحص لك',
   'the same report used by Full Scan and Health Report, kept on this device.': 'نفس التقرير المستخدم في الفحص الكامل وتقرير الصحة، محفوظ على هذا الجهاز.',
   'Not enough measured data for a health score yet': 'لا توجد بيانات مقاسة كافية لدرجة صحة بعد',
-  'now': 'الآن', 'low': 'منخفضة', 'medium': 'متوسطة', 'high': 'عالية',
+  'now': 'الآن', 'Honest limit: a browser cannot run Python or read deep hardware in RAM. The closest real version is this single self-contained file: standard library only, no libraries to install, runs temporarily on your device, listens only on 127.0.0.1, exits after the scan, and stores nothing except the report you save in this browser.': 'حد صريح: المتصفح لا يستطيع تشغيل Python أو قراءة الهاردوير العميق في الرام. أقرب نسخة حقيقية هي الملف الواحد المكتمل ده: مكتبة قياسية فقط، بدون أي مكتبات للتثبيت، بيشتغل مؤقتًا على جهازك، بيسمع على 127.0.0.1 فقط، بيقفل بعد الفحص، ومش بيخزن حاجة غير التقرير اللي تحفظه في المتصفح ده.', 'All device hardware': 'كل مواصفات الجهاز', 'Browser scan cannot read the CPU model and other deep fields — download the Full Scanner to show everything.': 'فحص المتصفح لا يستطيع قراءة موديل المعالج وباقي الحقول العميقة — نزّل الفاحص الكامل عشان كل حاجة تظهر.', 'Live load now': 'الحمل لحظي الآن', 'cores': 'أنوية', 'low': 'منخفضة', 'medium': 'متوسطة', 'high': 'عالية',
   'GPU': 'كارت الشاشة', 'Key Insights': 'أهم الملاحظات', 'Recommendations': 'التوصيات',
   'No measured problems found in this scan.': 'لا توجد مشاكل مقاسة في هذا الفحص.',
   'No recommendations from measured data.': 'لا توجد توصيات من البيانات المقاسة.',

@@ -118,3 +118,28 @@ test('SMART failure + battery health produce explained health score', () => {
   assert.deepEqual(scan.health.healthIndicators.sort(), ['battery', 'storage'])
   assert.match(scan.health.explanation.en, /storage, battery/)
 })
+
+test('stable readings: unknown CPU falls back to cores, never غير معروف', async () => {
+  const { normalizeScan } = await import('../frontend/src/scanReport.js')
+  const s = normalizeScan({ cards: [
+    { key: 'cpu', value: 'غير معروف', note: '4 نواة / 8 Thread' },
+    { key: 'gpu', value: 'غير معروف' }, { key: 'ram', value: '8 GB' }, { key: 'ssd', value: 'SSD', note: 'فاضي 50%' },
+  ], evidence: [] }, 'local-agent', Date.now())
+  assert.equal(s.components.cpu.value, '8 cores')
+  assert.equal(s.components.gpu.value, null)
+  assert.match(s.components.gpu.basis.ar, /غير متاح من المتصفح/)
+  const b = normalizeScan({ mode: 'browser', visitor: { cores: 8 }, fields: [] }, 'browser', Date.now())
+  assert.equal(b.components.cpu.value, '8 cores')
+  assert.match(b.components.gpu.basis.ar, /غير متاح من المتصفح/)
+})
+
+test('hardwareRows shows every field or unavailable with reason', async () => {
+  const { normalizeScan, hardwareRows } = await import('../frontend/src/scanReport.js')
+  const s = normalizeScan({ mode: 'browser', visitor: { cores: 8, memory_gb: 8 }, fields: [] }, 'browser', Date.now())
+  const rows = hardwareRows(s)
+  assert.ok(rows.length >= 14)
+  assert.equal(rows.find(r => r.label.en === 'CPU cores').value, '8 logical')
+  const cpu = rows.find(r => r.label.en === 'CPU model')
+  assert.equal(cpu.value, null); assert.match(cpu.reason.ar, /المتصفح/); assert.match(cpu.how.ar, /الفاحص الكامل/)
+  assert.ok(rows.every(r => r.value != null || (r.reason && r.how)))
+})

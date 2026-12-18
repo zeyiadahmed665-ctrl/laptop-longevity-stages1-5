@@ -4,6 +4,7 @@ import { Cpu, MemoryStick, HardDrive, BatteryCharging, Zap } from 'lucide-react'
 import { fetchLocal, fetchAnalysis, detectVisitor } from '../api.js'
 import { loadCurrentScan } from '../scanReport.js'
 import { statusStyle } from '../status.js'
+import HardwareRows from '../components/HardwareRows.jsx'
 
 // Dashboard reads the SAME latest saved canonical scan as Full Scan and
 // Health Report (scanReport.js). Live agent readings (CPU %, charge) are
@@ -29,11 +30,10 @@ export default function Dashboard({ onSelect }) {
   const cards = [
     {
       label: 'CPU', Icon: Cpu, comp: c.cpu,
-      value: c.cpu?.value || (live?.cpu_percent != null ? `${live.cpu_percent}%` : null),
-      pct: c.cpu?.score ?? live?.cpu_percent,
-      note: live?.cpu_percent != null
-        ? `${live.cpu_percent}% ${t('now')}${c.cpu?.tempC != null ? ` · ${c.cpu.tempC}°C` : ''}`
-        : pick(c.cpu?.basis) || t('Sensor unavailable'),
+      value: c.cpu?.value ? (c.cpu.model ? c.cpu.value : c.cpu.coresLogical ? `${c.cpu.coresLogical} ${t('cores')}` : c.cpu.value) : null,
+      pct: c.cpu?.score ?? null,
+      note: [pick(c.cpu?.basis) || t('Sensor unavailable'),
+        live?.cpu_percent != null ? `${t('Live load now')}: ${live.cpu_percent}%` : null].filter(Boolean).join(' · '),
     },
     {
       label: 'RAM', Icon: MemoryStick, comp: c.ram,
@@ -43,19 +43,19 @@ export default function Dashboard({ onSelect }) {
     {
       label: 'Storage', Icon: HardDrive, comp: c.storage,
       value: c.storage?.value || null,
-      pct: c.storage?.freePct != null ? 100 - c.storage.freePct : c.storage?.score,
+      pct: c.storage?.score ?? c.storage?.capacityScore ?? null,
       note: pick(c.storage?.basis) || t('Sensor unavailable'),
     },
     {
       label: 'Battery', Icon: BatteryCharging, comp: c.battery,
       value: c.battery?.healthPercent != null
         ? `${c.battery.healthPercent}% ${t('Health')}`
-        : (live?.battery_percent ?? c.battery?.chargePercent) != null
-          ? `${live?.battery_percent ?? c.battery.chargePercent}% ${t('charge')}` : null,
-      pct: c.battery?.score ?? live?.battery_percent ?? c.battery?.chargePercent,
+        : c.battery?.chargePercent != null
+          ? `${c.battery.chargePercent}% ${t('charge')}` : null,
+      pct: c.battery?.score ?? c.battery?.healthPercent ?? null,
       note: [
-        (live?.battery_percent ?? c.battery?.chargePercent) != null
-          ? `${live?.battery_percent ?? c.battery.chargePercent}% ${t('charge')}` : t('No battery detected'),
+        c.battery?.chargePercent != null
+          ? `${c.battery.chargePercent}% ${t('charge')}` : t('No battery detected'),
         c.battery?.healthPercent != null ? `${t('Health')} ${c.battery.healthPercent}%` : t('Health unavailable'),
       ].join(' · '),
     },
@@ -152,6 +152,7 @@ export default function Dashboard({ onSelect }) {
         </div>
       </div>
 
+      {scan && <HardwareRows scan={scan} />}
       <div className="mt-8">
         <button
           onClick={() => onSelect('scan')}

@@ -24,6 +24,9 @@ export const SCAN_SCHEMA = 'll-scan-v1'
 
 const clamp = (v, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, v))
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+// Stable display value: unknown placeholders are never a card value.
+export const cleanValue = (v) => (!v || /^(غير معروف|غير متاح|unknown|unavailable)$/i.test(String(v).trim()) ? null : v)
+export const coresValue = (n, lang) => n ? (lang==='ar' ? `${n} أنوية` : `${n} cores`) : null
 
 export function statusOf(score) {
   if (score == null) return 'unavailable'
@@ -158,7 +161,7 @@ export function normalizeFullScanner(rep, scannedAt) {
   // Storage HEALTH = wear/SMART only; free space is a capacity warning.
   const storageScore = disk.smart_ok === false ? 10 : wearScore(num(disk.wear_percent))
   const components = {
-    cpu: comp('cpu', rep.cpu_model || null, tempScore(num(rep.cpu_temp_c)),
+    cpu: comp('cpu', cleanValue(rep.cpu_model) || (rep.cpu_cores_logical ? `${rep.cpu_cores_logical} cores` : null), tempScore(num(rep.cpu_temp_c)),
       rep.cpu_model || rep.cpu_temp_c != null ? 'measured' : 'unavailable',
       rep.cpu_temp_c != null ? `measured CPU temperature ${rep.cpu_temp_c}°C (operating condition at scan time, not long-term health)` : 'CPU model/cores measured; temperature unavailable',
       rep.cpu_temp_c != null ? `حرارة معالج مقاسة ${rep.cpu_temp_c}° (حالة تشغيل لحظة الفحص، ليست صحة طويلة المدى)` : 'الموديل/الأنوية مقاسة؛ الحرارة غير متاحة',
@@ -166,7 +169,7 @@ export function normalizeFullScanner(rep, scannedAt) {
         coresPhysical: rep.cpu_cores_physical ?? null, tempC: num(rep.cpu_temp_c) }),
     ram: comp('ram', rep.ram_gb != null ? `${rep.ram_gb} GB` : null, ramScore(num(rep.ram_gb)),
       rep.ram_gb != null ? 'measured' : 'unavailable',
-      'measured RAM capacity — capacity/performance indicator, not RAM hardware health', 'سعة رامات مقاسة — مؤشر سعة/أداء، ليست صحة رامات', { gb: num(rep.ram_gb) }),
+      'measured RAM capacity — capacity/performance indicator, not RAM hardware health', 'سعة رامات مقاسة — مؤشر سعة/أداء، ليست صحة رامات', { gb: num(rep.ram_gb), ramType: rep.ram_type || null, ramSpeed: rep.ram_speed_mhz ?? null, ramModules: rep.ram_modules ?? null }),
     storage: comp('storage',
       rep.storage_total_gb ? `${rep.storage_free_gb ?? '—'} / ${rep.storage_total_gb} GB free` : null,
       storageScore, storageScore != null ? 'measured' : 'unavailable',
@@ -187,8 +190,8 @@ export function normalizeFullScanner(rep, scannedAt) {
       bat.health_percent != null ? `صحة بطارية مقاسة ${bat.health_percent}% (70% حد الاستبدال)`
         : 'صحة البطارية غير متاحة؛ الشحن وحده ليس درجة صحة',
       { healthPercent: num(bat.health_percent), chargePercent: num(bat.charge_percent),
-        cycles: bat.cycles ?? null, plugged: bat.plugged ?? null }),
-    gpu: comp('gpu', (rep.gpus || []).map((g) => g.name).filter(Boolean).join(' + ') || null,
+        cycles: bat.cycles ?? null, plugged: bat.plugged ?? null, statusText: bat.status || null }),
+    gpu: comp('gpu', cleanValue((rep.gpus || []).map((g) => g.name).filter(Boolean).join(' + ')) || null,
       tempScore(num(rep.gpus?.[0]?.temp_c)),
       (rep.gpus || []).length ? 'measured' : 'unavailable',
       'GPU name measured; temperature is an operating condition only', 'اسم كارت الشاشة مقاس؛ الحرارة حالة تشغيل فقط',
@@ -224,7 +227,7 @@ export function normalizeBrowserScan(rep, scannedAt) {
   const cores = v.cores ?? field('cores'); const ramGb = v.memory_gb ?? field('ram_gb')
   const gpu = v.gpu || field('gpu'); const charge = v.battery_percent ?? field('battery_charge_percent')
   const components = {
-    cpu: comp('cpu', cores ? `${cores} logical cores` : null, null,
+    cpu: comp('cpu', cores ? `${cores} cores` : null, null,
       cores ? 'measured' : 'unavailable',
       'browser-reported cores; CPU model/temperature unavailable, so no CPU score',
       'أنوية من المتصفح؛ موديل/حرارة المعالج غير متاحة فلا درجة', { coresLogical: cores ?? null, tempC: null }),
@@ -241,7 +244,7 @@ export function normalizeBrowserScan(rep, scannedAt) {
       'الشحن من المتصفح؛ الصحة غير متاحة فلا درجة بطارية',
       { healthPercent: null, chargePercent: num(charge) }),
     gpu: comp('gpu', gpu || null, null, gpu ? 'measured' : 'unavailable',
-      'browser-reported GPU name', 'اسم كارت الشاشة من المتصفح', { gpus: gpu ? [{ name: gpu }] : [] }),
+      gpu ? 'browser-reported GPU name' : 'GPU unavailable from browser — browser did not expose a GPU name', gpu ? 'اسم كارت الشاشة من المتصفح' : 'غير متاح من المتصفح — المتصفح لم يُظهر اسم كارت الشاشة', { gpus: gpu ? [{ name: gpu }] : [] }),
   }
   return finish({
     kind: 'browser', scannedAt,
@@ -261,31 +264,38 @@ export function normalizeAnalysis(rep, scannedAt) {
   const temp = parseFloat(ev['حرارة الجهاز (Thermal Zone)']?.v)
   const batHealth = num(card('battery')?.health_percent)
   const ramGb = parseFloat(card('ram')?.value)
+  const cpuModel = cleanValue(card('cpu')?.value)
+  const coresN = parseInt((card('cpu')?.note || '').match(/(\d+)\s*(?:Thread|نواة\/Thread)/)?.[1] || (card('cpu')?.note || '').match(/(\d+)\s*نواة/)?.[1])
+  const gpuName = cleanValue(card('gpu')?.value)
+  const vram = parseFloat((ev['كارت الشاشة']?.v || '').match(/VRAM ([\d.]+) GB/)?.[1])
+  const ramType = (ev['الرامات']?.v || '').match(/(DDR\d|LPDDR\d\w*)/)?.[1] || null
+  const ramSpeed = parseFloat((ev['الرامات']?.v || '').match(/@ ([\d.]+) MT/)?.[1])
+  const cycles = parseInt((card('battery')?.note || '').match(/(\d+) دورة/)?.[1])
   const freePct = parseFloat((card('ssd')?.note || '').match(/فاضي ([\d.]+)%/)?.[1])
   const storageScore = wearScore(Number.isFinite(wear) ? wear : null)
   const components = {
-    cpu: comp('cpu', card('cpu')?.value || null, tempScore(Number.isFinite(temp) ? temp : null),
-      card('cpu')?.value && card('cpu').value !== 'غير معروف' ? 'measured' : 'unavailable',
+    cpu: comp('cpu', cpuModel || (Number.isFinite(coresN) ? `${coresN} cores` : null), tempScore(Number.isFinite(temp) ? temp : null),
+      cpuModel || Number.isFinite(coresN) ? 'measured' : 'unavailable',
       Number.isFinite(temp) ? `measured temperature ${temp}°C (operating condition)` : 'CPU identity measured; temperature unavailable',
       Number.isFinite(temp) ? `حرارة مقاسة ${temp}°` : 'المعالج معروف؛ الحرارة غير متاحة فلا درجة',
-      { model: card('cpu')?.value || null, tempC: Number.isFinite(temp) ? temp : null }),
+      { model: cpuModel, coresLogical: Number.isFinite(coresN) ? coresN : null, tempC: Number.isFinite(temp) ? temp : null }),
     ram: comp('ram', card('ram')?.value || null, ramScore(Number.isFinite(ramGb) ? ramGb : null),
       Number.isFinite(ramGb) ? 'measured' : 'unavailable', 'measured RAM capacity — capacity/performance indicator, not RAM hardware health', 'سعة رامات مقاسة — مؤشر سعة/أداء، ليست صحة رامات',
-      { gb: Number.isFinite(ramGb) ? ramGb : null }),
+      { gb: Number.isFinite(ramGb) ? ramGb : null, ramType, ramSpeed: Number.isFinite(ramSpeed) ? ramSpeed : null, ramModules: null }),
     storage: comp('storage', card('ssd')?.value || null,
       storageScore,
       storageScore != null ? 'measured' : 'unavailable',
       Number.isFinite(wear) ? `measured disk wear ${wear}%` : 'disk wear unavailable — free space is capacity only, not disk health',
       Number.isFinite(wear) ? `استهلاك قرص مقاس ${wear}%` : 'استهلاك القرص غير متاح — المساحة الفارغة سعة فقط',
-      { freePct: Number.isFinite(freePct) ? freePct : null, capacityScore: freeScore(Number.isFinite(freePct) ? freePct : null), capacityWarning: Number.isFinite(freePct) && freePct < 10, wearPercent: Number.isFinite(wear) ? wear : null, smartOk: null }),
+      { freePct: Number.isFinite(freePct) ? freePct : null, capacityScore: freeScore(Number.isFinite(freePct) ? freePct : null), capacityWarning: Number.isFinite(freePct) && freePct < 10, wearPercent: Number.isFinite(wear) ? wear : null, smartOk: null, disk: { type: (card('ssd')?.value || '').toLowerCase() || null, name: (ev['نوع التخزين']?.v || '').split('—')[1]?.trim() || null } }),
     battery: comp('battery', batHealth != null ? `${batHealth}% health` : null, batteryScore(batHealth),
       batHealth != null ? 'measured' : 'unavailable',
       batHealth != null ? `measured battery health ${batHealth}%` : 'battery health unavailable',
       batHealth != null ? `صحة بطارية مقاسة ${batHealth}%` : 'صحة البطارية غير متاحة',
-      { healthPercent: batHealth, chargePercent: null }),
-    gpu: comp('gpu', card('gpu')?.value || null, null,
-      card('gpu')?.value && card('gpu').value !== 'غير معروف' ? 'measured' : 'unavailable',
-      'GPU identity measured', 'كارت الشاشة معروف', { gpus: [] }),
+      { healthPercent: batHealth, chargePercent: null, cycles: Number.isFinite(cycles) ? cycles : null }),
+    gpu: comp('gpu', gpuName, null,
+      gpuName ? 'measured' : 'unavailable',
+      gpuName ? 'GPU identity measured' : 'GPU unavailable from browser/agent — no GPU name was reported', gpuName ? 'كارت الشاشة معروف' : 'غير متاح من المتصفح — لم يُبلَّغ عن اسم كارت شاشة', { gpus: gpuName ? [{ name: gpuName, vram_gb: Number.isFinite(vram) ? vram : null }] : [] }),
   }
   if (components.cpu.tempC == null) { components.cpu.score = null; components.cpu.status = 'unavailable' }
   const out = finish({
@@ -312,7 +322,9 @@ export function normalizeScan(payload, kind, scannedAt) {
     const components = { ...payload.components }
     for (const [key, c] of Object.entries(components)) {
       if (!c) continue
-      components[key] = { ...c, category: CATEGORY[key] || c.category || 'capacity',
+      const cleaned = cleanValue(c.value)
+      const value = cleaned || (key === 'cpu' && c.coresLogical ? `${c.coresLogical} cores` : null)
+      components[key] = { ...c, value, category: CATEGORY[key] || c.category || 'capacity',
         countsTowardHealth: CATEGORY[key] === 'health' }
     }
     const st = components.storage
@@ -359,4 +371,63 @@ export async function loadCurrentScan(fetchAnalysisFn, store = reportStore()) {
     return { record: null, scan: normalizeScan(analysis, 'local-agent', Date.now()), source: 'live-agent' }
   }
   return { record: null, scan: null, source: 'none' }
+}
+
+// Every hardware field, shown everywhere: value when measured, otherwise
+// unavailable + reason + how to get it. Never blank, never غير معروف alone.
+export function hardwareRows(scan) {
+  if (!scan) return []
+  const c = scan.components || {}; const raw = scan.raw || {}; const d = scan.device || {}
+  const browser = scan.kind === 'browser'
+  const how = browser
+    ? { en: 'Download & run the Full Scanner below to read it', ar: 'نزّل وشغّل الفاحص الكامل تحت عشان يقرأها' }
+    : { en: 'Run the Full Scanner on this device to read it', ar: 'شغّل الفاحص الكامل على الجهاز ده عشان يقرأها' }
+  const row = (en, ar, value, kind, reasonEn, reasonAr) => ({
+    label: { en, ar }, value: value ?? null,
+    kind: value != null ? (kind || 'measured') : 'unavailable',
+    reason: value != null ? null : { en: reasonEn, ar: reasonAr }, how: value != null ? null : how,
+  })
+  const gpu = c.gpu?.gpus?.[0] || {}
+  const disk = c.storage?.disk || raw.disk || {}
+  return [
+    row('Operating system', 'نظام التشغيل', [d.os, d.osRelease].filter(Boolean).join(' ') || raw.os || null, 'measured', 'OS not reported', 'النظام لم يُبلَّغ'),
+    row('Device model', 'موديل الجهاز', d.model || raw.model || null, 'measured', 'Device model not reported by this scan', 'موديل الجهاز لم يظهر في الفحص ده'),
+    row('CPU model', 'موديل المعالج', c.cpu?.model || (browser ? null : cleanValue(c.cpu?.value)), 'measured',
+      browser ? 'Browsers cannot read the CPU model name' : 'CPU model not reported by this scan',
+      browser ? 'المتصفح لا يستطيع قراءة اسم موديل المعالج' : 'موديل المعالج لم يظهر في الفحص ده'),
+    row('CPU cores', 'أنوية المعالج', c.cpu?.coresLogical ? `${c.cpu.coresPhysical ? c.cpu.coresPhysical + ' physical / ' : ''}${c.cpu.coresLogical} logical` : null, 'measured', 'Core count not reported', 'عدد الأنوية لم يُبلَّغ'),
+    row('CPU temperature', 'حرارة المعالج', c.cpu?.tempC != null ? `${c.cpu.tempC}°C` : null, 'measured',
+      browser ? 'Browsers cannot read CPU temperature' : 'No temperature sensor reading in this scan',
+      browser ? 'المتصفح لا يستطيع قراءة حرارة المعالج' : 'لا توجد قراءة مستشعر حرارة في الفحص ده'),
+    row('RAM total', 'إجمالي الرامات', c.ram?.gb != null ? `${c.ram.kind === 'estimated' ? '~' : ''}${c.ram.gb} GB` : null, c.ram?.kind, 'RAM size not reported', 'حجم الرامات لم يُبلَّغ'),
+    row('RAM type / speed / modules', 'نوع/سرعة/قطع الرامات',
+      [c.ram?.ramType, c.ram?.ramSpeed ? `${c.ram.ramSpeed} MT/s` : null,
+       Array.isArray(c.ram?.ramModules) && c.ram.ramModules.length ? `${c.ram.ramModules.length} modules` : c.ram?.ramModules].filter(Boolean).join(' · ') || null,
+      'measured', browser ? 'Browsers cannot read RAM type/speed/modules' : 'RAM type/speed not reported (may need admin/tools)',
+      browser ? 'المتصفح لا يستطيع قراءة نوع/سرعة/قطع الرامات' : 'نوع/سرعة الرامات لم تُبلَّغ (قد تحتاج صلاحيات/أدوات)'),
+    row('GPU', 'كارت الشاشة', gpu.name || cleanValue(c.gpu?.value), 'measured',
+      browser ? 'Browser did not expose a GPU name' : 'GPU name not reported',
+      browser ? 'غير متاح من المتصفح — المتصفح لم يُظهر اسم كارت الشاشة' : 'اسم كارت الشاشة لم يُبلَّغ'),
+    row('GPU VRAM', 'ذاكرة كارت الشاشة VRAM', gpu.vram_gb != null ? `${gpu.vram_gb} GB` : null, 'measured',
+      'VRAM size not reported by this scan', 'حجم VRAM لم يظهر في الفحص ده'),
+    row('Storage model / type', 'موديل/نوع التخزين', [disk.name, disk.type?.toUpperCase()].filter(Boolean).join(' · ') || cleanValue(c.storage?.value), 'measured',
+      browser ? 'Browsers cannot read the real disk model/type' : 'Disk model/type not reported',
+      browser ? 'المتصفح لا يستطيع قراءة موديل/نوع القرص الحقيقي' : 'موديل/نوع القرص لم يُبلَّغ'),
+    row('Storage size / free', 'حجم التخزين / الفاضي',
+      c.storage?.totalGb ? `${c.storage.freeGb ?? '—'} / ${c.storage.totalGb} GB free` : c.storage?.freePct != null ? `${c.storage.freePct}% free` : null,
+      'measured', browser ? 'Browser quota is not real disk size' : 'Disk size/free not reported',
+      browser ? 'حصة المتصفح ليست حجم القرص الحقيقي' : 'حجم/مساحة القرص لم تُبلَّغ'),
+    row('Disk SMART / wear', 'SMART / استهلاك القرص',
+      c.storage?.wearPercent != null ? `Wear ${c.storage.wearPercent}%` : c.storage?.smartOk != null ? (c.storage.smartOk ? 'SMART OK' : 'SMART failure predicted') : null,
+      'measured', browser ? 'Browsers cannot read SMART/wear' : 'SMART/wear needs smartmontools or admin on this system',
+      browser ? 'المتصفح لا يستطيع قراءة SMART/الاستهلاك' : 'SMART/الاستهلاك يحتاج smartmontools أو صلاحيات مسؤول'),
+    row('Battery health', 'صحة البطارية', c.battery?.healthPercent != null ? `${c.battery.healthPercent}%` : null, 'measured',
+      browser ? 'Browsers cannot read battery health' : 'Battery health not reported (desktop or no readable battery)',
+      browser ? 'المتصفح لا يستطيع قراءة صحة البطارية' : 'صحة البطارية لم تُبلَّغ (جهاز مكتبي أو بطارية غير مقروءة)'),
+    row('Battery charge', 'شحن البطارية', c.battery?.chargePercent != null ? `${c.battery.chargePercent}%${c.battery.statusText ? ' · ' + c.battery.statusText : ''}` : null, c.battery?.kind === 'estimated' ? 'estimated' : 'measured',
+      'Battery charge not reported', 'شحن البطارية لم يُبلَّغ'),
+    row('Battery cycles', 'دورات شحن البطارية', c.battery?.cycles != null ? String(c.battery.cycles) : null, 'measured',
+      browser ? 'Browsers cannot read battery cycles' : 'Cycle count not reported by this battery/system',
+      browser ? 'المتصفح لا يستطيع قراءة دورات البطارية' : 'عدد الدورات لم يُبلَّغ من البطارية/النظام'),
+  ]
 }
