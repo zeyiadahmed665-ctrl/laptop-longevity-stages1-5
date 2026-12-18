@@ -116,6 +116,9 @@ async def byte_chat(request: Request):
         raise HTTPException(413, "Message is too long (max 4000 characters).")
     context = data.get("context") if isinstance(data.get("context"), dict) else None
     if context is not None and len(json.dumps(context)) > 20000:
-        context = None
+        raise HTTPException(413, "Scan context is too large; please retry with a fresh scan.")
     history = data.get("history") if isinstance(data.get("history"), list) else None
+    if history is not None:
+        history = [t for t in history if isinstance(t, dict) and isinstance(t.get("text"), str)][-8:]
+        history = [{"from": str(t.get("from") or "user")[:20], "text": t["text"][:2000]} for t in history]
     return {"reply": _gemini_reply(message, context, history)}
