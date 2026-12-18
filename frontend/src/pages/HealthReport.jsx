@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useLang } from '../i18n.jsx'
 import { Download, Loader2, Lightbulb, Wrench } from 'lucide-react'
 import { fetchAnalysis, exportReport } from '../api.js'
+import { reportStore } from '../reportsDb.js'
 import { statusStyle } from '../status.js'
 
 // Health Report page: everything shown comes from the real backend
@@ -16,6 +17,7 @@ const COMPONENTS = [
 export default function HealthReport() {
   const { t, tb, lang } = useLang()
   const [state, setState] = useState({ status: 'loading' })
+  const [localReport, setLocalReport] = useState(null)
   const [exporting, setExporting] = useState(false)
   const [exportMsg, setExportMsg] = useState(null)
 
@@ -24,6 +26,9 @@ export default function HealthReport() {
     try {
       setState({ status: 'ready', analysis: await fetchAnalysis() })
     } catch {
+      // Public website: fall back to the visitor's latest locally-saved
+      // report (their device, kept in IndexedDB) instead of an error.
+      try { setLocalReport(await reportStore().latest()) } catch { /* none */ }
       setState({ status: 'error' })
     }
   }
@@ -73,8 +78,20 @@ export default function HealthReport() {
       {state.status === 'loading' && <p className="mt-8 text-slate-400">{t('Analyzing your laptop…')}</p>}
       {state.status === 'error' && (
         <div className="card mt-8 p-5 text-[14.5px] text-slate-300">
-          Could not reach the local backend.{' '}
-          <button onClick={load} className="font-semibold text-sky-400 underline">{t('Try again')}</button>
+          {localReport ? (
+            <>
+              <p className="font-semibold text-white">{t('Your latest locally saved report')}</p>
+              <p className="mt-1 text-slate-400">
+                {t(localReport.kind)} · {new Date(localReport.createdAt).toLocaleString()}
+                {' · '}{t('kept privately on this device')}
+              </p>
+              <pre className="mt-3 max-h-96 overflow-auto rounded-lg bg-slate-900/70 p-4 text-[12.5px] text-slate-300">
+                {JSON.stringify(localReport.payload, null, 2)}
+              </pre>
+            </>
+          ) : (
+            <p>{t('No local report yet. Run a scan on the Full Scan page and your report will be kept here on your device.')}</p>
+          )}
         </div>
       )}
       {exportMsg && <p className="mt-4 text-[14px] text-slate-300">{exportMsg}</p>}

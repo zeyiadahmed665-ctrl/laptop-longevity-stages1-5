@@ -3,6 +3,12 @@
 Byte answers laptop questions using Google Gemini. The API key stays
 on the backend, read from the GEMINI_API_KEY environment variable.
 It is never sent to the frontend, responses, or logs.
+
+Privacy contract: a local scan report is forwarded to Gemini only when
+the request carries explicit include_scan_consent=true, and even then the
+context is reduced server-side to an allowlist of technical fields. The
+frontend applies the same allowlist before sending; this is defense in
+depth so identifiers cannot reach Gemini through a modified client.
 """
 import json
 import os
@@ -41,6 +47,89 @@ before any purchase recommendation.
 You do not have access to the user's location, maps, or routing. Never invent
 coordinates, addresses, routes, distances, or ETAs. For location or directions
 questions, explain this limitation clearly and redirect to laptop topics."""
+
+
+_SCAN_SCALAR_FIELDS = (
+    "mode", "visitor_os", "os", "os_release", "arch", "model", "cpu_model",
+    "cpu_cores_logical", "cpu_cores_physical", "cpu_temp_c", "ram_gb",
+    "ram_modules", "ram_type", "ram_speed_mhz", "storage_total_gb",
+    "storage_free_gb", "score", "status", "measured_pct",
+)
+_SCAN_NESTED_FIELDS = {
+    "visitor": ("visitor_os", "cores", "memory_gb", "gpu",
+                "storage_quota_gb", "storage_used_gb", "battery_percent",
+                "plugged"),
+    "disk": ("name", "type", "size_gb", "wear_percent", "power_on_hours",
+             "temp_c", "written_tb", "errors", "smart_ok", "health_status"),
+    "battery": ("charge_percent", "health_percent", "cycles", "status",
+                "plugged"),
+}
+_SCAN_LIST_FIELDS = {
+    "fields": ("key", "value", "kind", "note"),
+    "cards": ("key", "value", "score", "status", "health_percent"),
+    "gpus": ("name", "vram_gb", "temp_c"),
+}
+_SCAN_LABEL_FIELDS = (
+    "cores", "ram_gb", "gpu", "battery_charge_percent",
+    "battery_health_percent", "storage_quota_gb", "cpu_temperature",
+    "disk_smart_wear",
+)
+
+
+def _primitive(value):
+    if isinstance(value, str):
+        return value[:300]
+    if isinstance(value, bool) or value is None:
+        return value
+    if isinstance(value, (int, float)):
+        return value
+    return None
+
+
+def _pick(source, fields):
+    if not isinstance(source, dict):
+        return {}
+    out = {}
+    for field in fields:
+        if field in source:
+            value = _primitive(source[field])
+            if value is not None or source[field] is None:
+                out[field] = value
+    return out
+
+
+def sanitize_scan_context(context):
+    """Reduce consented scan context to required technical fields only."""
+    if not isinstance(context, dict):
+        return None
+    report = context.get("report") if isinstance(context.get("report"), dict) else context
+    clean = _pick(report, _SCAN_SCALAR_FIELDS)
+    for field, allowed in _SCAN_NESTED_FIELDS.items():
+        nested = _pick(report.get(field), allowed)
+        if nested:
+            clean[field] = nested
+    for field, allowed in _SCAN_LIST_FIELDS.items():
+        if isinstance(report.get(field), list):
+            clean[field] = [
+                item for item in (
+                    _pick(entry, allowed) for entry in report[field][:24]
+                ) if item
+            ]
+    if isinstance(report.get("unavailable"), list):
+        clean["unavailable"] = [
+            item[:120] for item in report["unavailable"][:24]
+            if isinstance(item, str)
+        ]
+    labels = _pick(report.get("source_labels"), _SCAN_LABEL_FIELDS)
+    if labels:
+        clean["source_labels"] = labels
+    kind = context.get("kind")
+    return {
+        "source": "latest local scan explicitly attached by the user",
+        "kind": kind if kind in ("browser", "full-scanner", "local-agent")
+                else "local-scan",
+        "report": clean,
+    }
 
 
 def _gemini_reply(message: str, context: dict | None, history: list | None = None) -> str:
@@ -102,7 +191,12 @@ def _gemini_reply(message: str, context: dict | None, history: list | None = Non
 
 @router.post("/api/byte/chat")
 async def byte_chat(request: Request):
-    """Chat with Byte. Body: {"message": str, "context": {...} optional}"""
+    """Chat with Byte.
+
+    Body: {"message": str, "history": [...], "context": {...} optional,
+    "include_scan_consent": bool}. Scan context is accepted only with
+    explicit consent and is sanitized before it can reach Gemini.
+    """
     try:
         data = await request.json()
     except Exception:
@@ -117,6 +211,14 @@ async def byte_chat(request: Request):
     context = data.get("context") if isinstance(data.get("context"), dict) else None
     if context is not None and len(json.dumps(context)) > 20000:
         raise HTTPException(413, "Scan context is too large; please retry with a fresh scan.")
+    if context is not None:
+        if data.get("include_scan_consent") is not True:
+            raise HTTPException(
+                400,
+                "Scan context requires explicit consent to include the "
+                "latest scan with this Byte message.",
+            )
+        context = sanitize_scan_context(context)
     history = data.get("history") if isinstance(data.get("history"), list) else None
     if history is not None:
         history = [t for t in history if isinstance(t, dict) and isinstance(t.get("text"), str)][-8:]
