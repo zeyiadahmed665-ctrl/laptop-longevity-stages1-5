@@ -28,9 +28,30 @@ export async function fetchAnalysis() {
 
 // Real one-click hardware scan of this machine.
 export async function runHardwareScan() {
-  const res = await agentFetch('/api/scan', { method: 'POST' })
-  if (!res.ok) throw new Error('Hardware scan failed')
-  return res.json()
+  try {
+    const res = await agentFetch('/api/scan', { method: 'POST' })
+    if (res.ok) return res.json()
+    throw new Error('agent unavailable')
+  } catch {
+    // Web fallback: real values the browser itself can see.
+    let battery = {}
+    try {
+      const b = await navigator.getBattery?.()
+      if (b) battery = { battery_percent: Math.round(b.level * 100), plugged: b.charging }
+    } catch { /* battery API unavailable */ }
+    const res = await fetch('/api/browser-scan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        cores: navigator.hardwareConcurrency || null,
+        memory_gb: navigator.deviceMemory || null,
+        platform: navigator.platform || '',
+        ...battery,
+      }),
+    })
+    if (!res.ok) throw new Error('Hardware scan failed')
+    return res.json()
+  }
 }
 
 // Security scan runs as a backend job; we poll its real status.
