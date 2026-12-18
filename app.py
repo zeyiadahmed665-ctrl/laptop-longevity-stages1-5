@@ -50,7 +50,7 @@ IS_CLOUD = bool(os.environ.get("VERCEL") or os.environ.get("LLM_CLOUD"))
 
 # ───────────────────────── security: the local agent only talks to local pages ─────────────────────────
 LOCAL_ORIGIN_RE = r"^https?://(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$"
-EXTRA_ORIGINS = [o.strip() for o in os.environ.get("LLM_ALLOWED_ORIGINS", "").split(",") if o.strip()]
+EXTRA_ORIGINS = [o.strip() for o in os.environ.get("LLM_ALLOWED_ORIGINS", "https://laptop-longevity-stages1-5.vercel.app,https://laptop-longevity-zeyaid.vercel.app").split(",") if o.strip()]
 
 app = FastAPI(title="Laptop Longevity Master", version=VERSION)
 
@@ -731,6 +731,62 @@ def download_agent():
                     headers={"Content-Disposition": "attachment; filename=laptop-longevity-agent.zip"})
 
 
+# ── Public website + local Full Scanner ──────────────────────────────────
+# Downloads are plain scripts the visitor launches manually; nothing runs
+# silently. Results reach the website only via the scanner's localhost
+# pairing-token endpoint, and are uploaded here only with explicit consent.
+_SCANNER_FILES = {
+    "full_scanner.py": "text/x-python",
+    "full-scanner-linux.sh": "application/x-sh",
+    "full-scanner-windows.bat": "application/octet-stream",
+}
+
+
+@app.get("/download/{name}")
+def download_scanner(name: str):
+    if name not in _SCANNER_FILES:
+        raise HTTPException(404, "not found")
+    fp = os.path.join(BASE, "scanner_downloads", name)
+    if not os.path.isfile(fp):
+        raise HTTPException(404, "not found")
+    return FileResponse(fp, media_type=_SCANNER_FILES[name], filename=name)
+
+
+@app.post("/api/full-scan-report")
+async def full_scan_report(request: Request):
+    """Consented upload of a Full Scanner result. Validated + sanitized,
+    never stored, no identifiers accepted."""
+    try:
+        data = await request.json()
+    except Exception:
+        raise HTTPException(400, "bad json")
+    if not isinstance(data, dict) or data.get("consent") is not True:
+        raise HTTPException(400, "explicit consent required")
+    rep = data.get("report")
+    if not isinstance(rep, dict) or rep.get("scanner") != "laptop-longevity-full-scanner":
+        raise HTTPException(400, "invalid report")
+    if len(json.dumps(rep)) > 8192:
+        raise HTTPException(413, "report too large")
+    num = lambda k, lo, hi: (float(rep[k]) if isinstance(rep.get(k), (int, float)) and lo <= rep[k] <= hi else None)
+    bat = rep.get("battery") if isinstance(rep.get("battery"), dict) else {}
+    clean = {
+        "os": str(rep.get("os") or "")[:30], "arch": str(rep.get("arch") or "")[:20],
+        "cpu_cores_logical": num("cpu_cores_logical", 1, 512), "ram_gb": num("ram_gb", 0.25, 2048),
+        "storage_total_gb": num("storage_total_gb", 1, 100000),
+        "storage_free_gb": num("storage_free_gb", 0, 100000),
+        "battery_charge_percent": (float(bat["charge_percent"]) if isinstance(bat.get("charge_percent"), (int, float)) and 0 <= bat["charge_percent"] <= 100 else None),
+        "battery_health_percent": (float(bat["health_percent"]) if isinstance(bat.get("health_percent"), (int, float)) and 0 <= bat["health_percent"] <= 150 else None),
+    }
+    insights = []
+    if clean["battery_health_percent"] is not None and clean["battery_health_percent"] <= 70:
+        insights.append("Battery health is at/below the 70% replacement threshold.")
+    if clean["storage_total_gb"] and clean["storage_free_gb"] is not None and clean["storage_free_gb"] / clean["storage_total_gb"] < 0.1:
+        insights.append("Storage is over 90% full.")
+    if clean["ram_gb"] is not None and clean["ram_gb"] < 8:
+        insights.append("RAM under 8 GB may limit multitasking.")
+    return {"ok": True, "stored": False, "report": clean, "insights": insights}
+
+
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 async def _read_upload(upload):
@@ -826,9 +882,14 @@ async def browser_scan(request: Request):
     if mem and mem >= 8:
         res["notes"].append("المتصفح بيعرض الرامات بحد أقصى 8GB، فالرقم ممكن يكون أقل من الحقيقي.")
     res["mode"] = "browser"
+    res["source_labels"] = {"cores": "browser-measured", "gpu": "browser-reported",
+                            "ram_gb": "estimated (browser-capped)", "battery": "charge only, health unavailable",
+                            "storage": "estimated browser quota, not disk size"}
+    res["unavailable"] = ["battery health", "disk SMART/wear", "CPU model/temperature", "real disk capacity"]
     res["device_info"] = [{"k": k, "v": str(v), "src": "المتصفح"} for k, v in
                           (("الموديل", spec.get("model")), ("النظام", spec.get("os")), ("كارت الشاشة", gpu),
-                           ("الأنوية (منطقية)", spec.get("cores")), ("الرامات (تقريبي)", spec.get("ram_gb"))) if v]
+                           ("الأنوية (منطقية)", spec.get("cores")), ("الرامات (تقريبي)", spec.get("ram_gb")),
+                           ("التخزين (حصة المتصفح، تقديري)", data.get("storage_quota_gb"))) if v]
     return res
 
 
