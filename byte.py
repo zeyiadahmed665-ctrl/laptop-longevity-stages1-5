@@ -123,6 +123,28 @@ def sanitize_scan_context(context):
     labels = _pick(report.get("source_labels"), _SCAN_LABEL_FIELDS)
     if labels:
         clean["source_labels"] = labels
+    health = _pick(report.get("health"),
+                   ("score", "status", "insufficient", "explanation"))
+    if isinstance(report.get("health"), dict) and isinstance(
+            report["health"].get("measured_components"), list):
+        health["measured_components"] = [
+            str(x)[:30] for x in report["health"]["measured_components"][:8]]
+    if health:
+        clean["health"] = health
+    if isinstance(report.get("components"), dict):
+        comps = {}
+        for key in ("cpu", "ram", "storage", "battery", "gpu"):
+            picked = _pick(report["components"].get(key),
+                           ("value", "score", "kind", "basis",
+                            "health_percent", "wear_percent", "temp_c"))
+            if picked:
+                comps[key] = picked
+        if comps:
+            clean["components"] = comps
+    for field in ("insights", "recommendations"):
+        if isinstance(report.get(field), list):
+            clean[field] = [x[:300] for x in report[field][:12]
+                            if isinstance(x, str)]
     kind = context.get("kind")
     return {
         "source": "latest local scan explicitly attached by the user",
@@ -174,6 +196,28 @@ def _gemini_reply(message: str, context: dict | None, history: list | None = Non
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             data = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        # Never echo the key or upstream body. 400/401/403 usually mean a
+        # bad/revoked key or wrong model; 429 is quota. Scanning/reports
+        # keep working regardless.
+        if exc.code in (400, 401, 403):
+            raise HTTPException(
+                502,
+                "Byte's AI key was rejected by the AI service. The site "
+                "owner should check GEMINI_API_KEY (and GEMINI_MODEL) in "
+                "the backend environment. Scanning and reports still work.",
+            )
+        if exc.code == 429:
+            raise HTTPException(
+                502,
+                "Byte's AI quota is exhausted right now. Scanning and "
+                "reports still work; try Byte again later.",
+            )
+        raise HTTPException(
+            502,
+            "Byte's AI service returned an error. Scanning and reports "
+            "still work offline.",
+        )
     except (urllib.error.URLError, TimeoutError, OSError):
         raise HTTPException(
             502,

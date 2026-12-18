@@ -2,70 +2,61 @@ import { useEffect, useState } from 'react'
 import { useLang } from '../i18n.jsx'
 import { Cpu, MemoryStick, HardDrive, BatteryCharging, Zap } from 'lucide-react'
 import { fetchLocal, fetchAnalysis, detectVisitor } from '../api.js'
-import { reportStore } from '../reportsDb.js'
+import { loadCurrentScan } from '../scanReport.js'
 import { statusStyle } from '../status.js'
 
-// Dashboard wired to real backend data:
-// - /api/local   -> live CPU %, battery %, free storage %
-// - /api/analyze -> overall health score and component cards
-// Missing sensors show {t('Unavailable')}. Nothing is faked.
+// Dashboard reads the SAME latest saved canonical scan as Full Scan and
+// Health Report (scanReport.js). Live agent readings (CPU %, charge) are
+// supplementary only and never replace the saved scan's values/score.
 export default function Dashboard({ onSelect }) {
-  const { t, tb } = useLang()
+  const { t, lang } = useLang()
   const [state, setState] = useState({ status: 'loading' })
   const [visitor, setVisitor] = useState(null)
-  const [latestLocal, setLatestLocal] = useState(null)
-
-  async function load() {
-    setState({ status: 'loading' })
-    try {
-      const [local, analysis] = await Promise.all([fetchLocal(), fetchAnalysis()])
-      setState({ status: 'ready', local, analysis })
-    } catch {
-      setState({ status: 'error' })
-    }
-  }
+  const [live, setLive] = useState(null)
 
   useEffect(() => {
-    load()
-    // Public website: identify the visitor's device (never the server's)
-    // and restore their latest locally-saved report.
+    loadCurrentScan(fetchAnalysis)
+      .then(({ scan, record, source }) => setState({ status: 'ready', scan, record, source }))
+      .catch(() => setState({ status: 'ready', scan: null, source: 'none' }))
     detectVisitor().then(setVisitor).catch(() => {})
-    reportStore().latest().then(setLatestLocal).catch(() => {})
+    fetchLocal().then((l) => setLive(l?.live || null)).catch(() => {})
   }, [])
 
-  const { local, analysis } = state
-  const live = local?.live || {}
-  const ramCard = analysis?.cards?.find((c) => c.key === 'ram')
-  const score = typeof analysis?.score === 'number' ? Math.round(analysis.score) : null
-
-  const batteryHealth = analysis?.cards?.find((c) => c.key === 'battery')?.health_percent ?? null
+  const scan = state.scan
+  const c = scan?.components || {}
+  const score = scan?.health?.score ?? null
+  const pick = (o) => (o ? o[lang] || o.en : '')
   const cards = [
     {
-      label: 'CPU Usage', status: analysis?.cards?.find((c) => c.key === 'cpu')?.status, Icon: Cpu,
-      value: live.cpu_percent != null ? `${live.cpu_percent}%` : null,
-      pct: live.cpu_percent,
-      note: live.cpu_freq_ghz ? `${live.cpu_freq_ghz} GHz now` : t('Sensor unavailable'),
+      label: 'CPU', Icon: Cpu, comp: c.cpu,
+      value: c.cpu?.value || (live?.cpu_percent != null ? `${live.cpu_percent}%` : null),
+      pct: c.cpu?.score ?? live?.cpu_percent,
+      note: live?.cpu_percent != null
+        ? `${live.cpu_percent}% ${t('now')}${c.cpu?.tempC != null ? ` · ${c.cpu.tempC}°C` : ''}`
+        : pick(c.cpu?.basis) || t('Sensor unavailable'),
     },
     {
-      label: 'RAM', status: analysis?.cards?.find((c) => c.key === 'ram')?.status, Icon: MemoryStick,
-      value: ramCard?.value || (local?.ram_gb ? `${local.ram_gb} GB` : null),
-      pct: ramCard?.score,
-      note: tb(ramCard?.note) || t('Sensor unavailable'),
+      label: 'RAM', Icon: MemoryStick, comp: c.ram,
+      value: c.ram?.value || null, pct: c.ram?.score,
+      note: pick(c.ram?.basis) || t('Sensor unavailable'),
     },
     {
-      label: 'Storage', status: analysis?.cards?.find((c) => c.key === 'ssd')?.status, Icon: HardDrive,
-      value: local?.free_pct != null ? `${Math.round(100 - local.free_pct)}% used` : null,
-      pct: local?.free_pct != null ? 100 - local.free_pct : null,
-      note: local?.free_pct != null ? `${local.free_pct}% free` : t('Sensor unavailable'),
+      label: 'Storage', Icon: HardDrive, comp: c.storage,
+      value: c.storage?.value || null,
+      pct: c.storage?.freePct != null ? 100 - c.storage.freePct : c.storage?.score,
+      note: pick(c.storage?.basis) || t('Sensor unavailable'),
     },
     {
-      // Charge (live.battery_percent) and Health (full/design) are separate values.
-      label: 'Battery', status: analysis?.cards?.find((c) => c.key === 'battery')?.status, Icon: BatteryCharging,
-      value: live.battery_percent != null ? `${live.battery_percent}% charge` : null,
-      pct: live.battery_percent,
+      label: 'Battery', Icon: BatteryCharging, comp: c.battery,
+      value: c.battery?.healthPercent != null
+        ? `${c.battery.healthPercent}% ${t('Health')}`
+        : (live?.battery_percent ?? c.battery?.chargePercent) != null
+          ? `${live?.battery_percent ?? c.battery.chargePercent}% ${t('charge')}` : null,
+      pct: c.battery?.score ?? live?.battery_percent ?? c.battery?.chargePercent,
       note: [
-        live.battery_percent != null ? (live.plugged ? t('Plugged in') : t('On battery')) : t('No battery detected'),
-        batteryHealth != null ? `Health ${batteryHealth}%` : t('Health unavailable'),
+        (live?.battery_percent ?? c.battery?.chargePercent) != null
+          ? `${live?.battery_percent ?? c.battery.chargePercent}% ${t('charge')}` : t('No battery detected'),
+        c.battery?.healthPercent != null ? `${t('Health')} ${c.battery.healthPercent}%` : t('Health unavailable'),
       ].join(' · '),
     },
   ]
@@ -79,29 +70,36 @@ export default function Dashboard({ onSelect }) {
         </div>
         <span className="flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[13px] font-medium text-emerald-300">
           <span className="h-2 w-2 rounded-full bg-emerald-400" />
-          {state.status === 'error' ? t('Public website') : t('Online')}
+          {state.source === 'saved' ? t('Latest saved scan') : t('Public website')}
         </span>
       </div>
 
-      {state.status === 'error' && (
-        <div className="card mb-5 p-5 text-[14.5px] text-slate-300">
-          {t('You are on the public website: we scan your device, never the server.')}
-          {visitor && <> {t('Detected device')}: <b className="text-white">{visitor.visitor_os}</b>
-            {visitor.cores ? ` · ${visitor.cores} ${t('logical cores')}` : ''}
-            {visitor.memory_gb ? ` · ~${visitor.memory_gb} GB RAM (${t('estimated')})` : ''}
-            {visitor.battery_percent != null ? ` · ${t('Battery')} ${visitor.battery_percent}% ${t('charge')}` : ''}.</>}
-          {' '}{t('Run a preliminary browser scan or download the Full Scanner for the complete report.')}
-          {latestLocal && <> {t('Your latest saved report')} ({t(latestLocal.kind)},{' '}
-            {new Date(latestLocal.createdAt).toLocaleString()}) {t('is kept on this device.')}</>}
-        </div>
-      )}
+      <div className="card mb-5 p-5 text-[14.5px] text-slate-300">
+        {scan ? (
+          <>
+            {t('Showing your latest scan')} ({t(scan.kind)}
+            {scan.scannedAt ? ` · ${new Date(scan.scannedAt).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB')}` : ''})
+            {' — '}{t('the same report used by Full Scan and Health Report, kept on this device.')}
+            {scan.health.insufficient && <> {pick(scan.health.explanation)}</>}
+          </>
+        ) : (
+          <>
+            {t('You are on the public website: we scan your device, never the server.')}
+            {visitor && <> {t('Detected device')}: <b className="text-white">{visitor.visitor_os}</b>
+              {visitor.cores ? ` · ${visitor.cores} ${t('logical cores')}` : ''}
+              {visitor.memory_gb ? ` · ~${visitor.memory_gb} GB RAM (${t('estimated')})` : ''}
+              {visitor.battery_percent != null ? ` · ${t('Battery')} ${visitor.battery_percent}% ${t('charge')}` : ''}.</>}
+            {' '}{t('Run a preliminary browser scan or download the Full Scanner for the complete report.')}
+          </>
+        )}
+      </div>
 
       <div className="flex flex-wrap items-stretch gap-5">
         <div className="card flex w-72 flex-col items-center justify-center p-7 text-center">
           <div className="relative h-44 w-44">
             <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90">
               <circle cx="60" cy="60" r="52" fill="none" stroke="#1b2f4d" strokeWidth="9" />
-              <circle cx="60" cy="60" r="52" fill="none" stroke={statusStyle(analysis?.status).ring} strokeWidth="9"
+              <circle cx="60" cy="60" r="52" fill="none" stroke={statusStyle(scan?.health?.status).ring} strokeWidth="9"
                 strokeLinecap="round" strokeDasharray="326"
                 strokeDashoffset={score != null ? 326 - (326 * score) / 100 : 326} />
             </svg>
@@ -116,22 +114,27 @@ export default function Dashboard({ onSelect }) {
             {state.status === 'loading'
               ? t('Reading your laptop…')
               : score != null
-                ? `${t('Overall Health')}: ${t(statusStyle(analysis.status).label)}`
-                : t('Health analysis unavailable')}
+                ? `${t('Overall Health')}: ${t(statusStyle(scan.health.status).label)}`
+                : t('Not enough measured data for a health score yet')}
           </p>
+          {scan && (
+            <p className="mt-2 text-[12px] text-slate-500">
+              {t('Measured data')}: {scan.measuredPct ?? '—'}% · {t('Confidence')}: {t(scan.confidence)}
+            </p>
+          )}
         </div>
 
         <div className="grid min-w-72 flex-1 grid-cols-2 gap-5 max-lg:grid-cols-1">
-          {cards.map(({ label, Icon, value, pct, note, status }) => { const st = statusStyle(status); return (
+          {cards.map(({ label, Icon, value, pct, note, comp }) => { const st = statusStyle(comp?.status); return (
             <div key={label} className={`card fade-in p-5 ${st.glow}`}>
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-2.5 text-[13.5px] font-medium text-slate-400">
                   <Icon size={18} strokeWidth={1.9} className="text-sky-400" />
                   {t(label)}
                 </span>
-                {status
-                  ? <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${st.badge}`}>{t(st.label)}</span>
-                  : <span className="text-[13px] text-slate-500">{state.status === 'loading' ? t('Loading') : value ? t('Live') : t('Unavailable')}</span>}
+                {comp?.score != null
+                  ? <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${st.badge}`}>{t(st.label)} · {comp.score}/100</span>
+                  : <span className="text-[13px] text-slate-500">{state.status === 'loading' ? t('Loading') : value ? t(comp?.kind || 'Live') : t('Unavailable')}</span>}
               </div>
               <div className="mt-3 text-[28px] font-semibold leading-none">
                 {state.status === 'loading' ? '…' : value || '—'}

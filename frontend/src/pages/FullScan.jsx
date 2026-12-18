@@ -3,6 +3,7 @@ import { useLang } from '../i18n.jsx'
 import { Cpu, MemoryStick, HardDrive, BatteryCharging, ShieldCheck, Zap, Download, Link2, CheckCircle2, Loader2, Circle, CircleSlash, XCircle, History, Trash2, UploadCloud } from 'lucide-react'
 import { runHardwareScan, runBrowserScan, detectVisitor, startSecurityScan, securityStatus, connectFullScanner, uploadFullScanReport } from '../api.js'
 import { reportStore } from '../reportsDb.js'
+import { normalizeScan, saveScan, latestScan } from '../scanReport.js'
 import { statusStyle } from '../status.js'
 
 // Full Scan page (public platform).
@@ -58,10 +59,22 @@ export default function FullScan() {
   useEffect(() => {
     detectVisitor().then(setVisitor).catch(() => {})
     refreshSaved() // restore previous local reports after reopening the site
+    // Restore the SAME latest canonical scan Dashboard/Health Report show.
+    latestScan().then((latest) => {
+      if (!latest?.scan) return
+      setResult(latest.scan)
+      if (latest.scan.kind === 'full-scanner' && latest.scan.raw) {
+        setFullReport(latest.scan.raw); setScannerState('done')
+      }
+    }).catch(() => {})
   }, [])
 
   async function saveLocal(kind, payload) {
-    try { await reportStore().save(kind, payload); await refreshSaved() } catch { /* storage unavailable */ }
+    try {
+      const { scan } = await saveScan(kind, payload)
+      await refreshSaved()
+      return scan
+    } catch { return normalizeScan(payload, kind, Date.now()) }
   }
 
   function setStage(id, status, detail) {
@@ -85,18 +98,17 @@ export default function FullScan() {
       setRunning(false)
       return
     }
-    const card = (key) => scan.cards?.find((c) => c.key === key)
+    const canonical = await saveLocal(scan.mode === 'browser' ? 'browser' : 'local-agent', scan)
     const finish = (id, c) =>
-      c
+      c?.value
         ? setStage(id, c.status === 'crit' ? 'crit' : c.status === 'warn' ? 'warn' : 'completed',
-            `${c.value} · score ${Math.round(c.score)}/100${c.status === 'crit' ? ' · CRITICAL' : c.status === 'warn' ? ' · WARNING' : ''}`)
+            `${c.value}${c.score != null ? ` · score ${c.score}/100` : ''} · ${t(c.kind)}`)
         : setStage(id, 'unavailable', t('Not detected on this machine'))
-    finish('cpu', card('cpu'))
-    finish('ram', card('ram'))
-    finish('storage', card('ssd'))
-    finish('battery', card('battery'))
-    setResult(scan)
-    await saveLocal(scan.mode === 'browser' ? 'browser' : 'local-agent', scan)
+    finish('cpu', canonical.components.cpu)
+    finish('ram', canonical.components.ram)
+    finish('storage', canonical.components.storage)
+    finish('battery', canonical.components.battery)
+    setResult(canonical)
 
     if (scan.mode === 'browser') {
       setStage('security', 'unavailable', t('Security scan needs the local agent'))
@@ -131,8 +143,7 @@ export default function FullScan() {
   async function browserOnly() {
     setError(null)
     const scan = await runBrowserScan()
-    setResult(scan)
-    await saveLocal('browser', scan)
+    setResult(await saveLocal('browser', scan))
   }
 
   // Connect to the scanner on THIS computer. The report stays local:
@@ -146,7 +157,9 @@ export default function FullScan() {
       const report = await connectFullScanner(token.trim())
       setFullReport(report)
       setScannerState('done')
-      await saveLocal('full-scanner', report)
+      // Save the canonical scan: Dashboard/Health Report/Byte read this
+      // exact report (score, insights, unavailable reasons included).
+      setResult(await saveLocal('full-scanner', report))
     } catch (e) {
       setScannerState('failed')
       setScannerError(e.message === 'Invalid pairing token'
@@ -170,10 +183,10 @@ export default function FullScan() {
   }
 
   async function reopen(record) {
-    if (record.kind === 'full-scanner') {
-      setFullReport(record.payload); setUploaded(null); setScannerState('done')
-    } else {
-      setResult(record.payload)
+    const scan = normalizeScan(record.payload, record.kind, record.createdAt)
+    setResult(scan)
+    if (scan.kind === 'full-scanner' && scan.raw) {
+      setFullReport(scan.raw); setUploaded(null); setScannerState('done')
     }
   }
 
@@ -220,7 +233,7 @@ export default function FullScan() {
 
       {error && <p className="mt-4 text-[14.5px] text-red-300">{error}</p>}
 
-      {result?.mode === 'browser' && (
+      {result?.kind === 'browser' && (
         <div className="card mt-5 p-5 text-[14px] text-amber-200">
           {t('Preliminary browser scan (not a full hardware scan): RAM and storage are estimates; battery health, disk wear, and CPU temperature are unavailable in a browser. Download the Full Scanner below for the complete report.')}
           {result.offline && <span> {t('You are offline: values were read locally; server analysis and Byte need internet.')}</span>}
@@ -239,11 +252,19 @@ export default function FullScan() {
         </div>
       )}
 
-      {result && typeof result.score === 'number' && (
-        <p className="mt-5 text-[15px] text-slate-300">
-          {t('Overall Health')}: <b className="text-white">{Math.round(result.score)}%</b>
-          {' '}· status: {result.status}
-        </p>
+      {result?.health && (
+        <div className="mt-5 text-[15px] text-slate-300">
+          {result.health.score != null ? (
+            <p>{t('Overall Health')}: <b className="text-white">{result.health.score}%</b>
+              {' '}· {t(statusStyle(result.health.status).label)}
+              {' '}· {t('Measured data')}: {result.measuredPct ?? '—'}%</p>
+          ) : (
+            <p>{result.health.explanation[lang] || result.health.explanation.en}</p>
+          )}
+          {result.insights?.map((i, n) => (
+            <p key={n} className="mt-1 text-amber-200">{i[lang] || i.en}</p>
+          ))}
+        </div>
       )}
 
       <p className="mt-7 max-w-3xl text-[13.5px] leading-relaxed text-slate-400">
