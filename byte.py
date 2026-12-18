@@ -135,7 +135,7 @@ def sanitize_scan_context(context):
         comps = {}
         for key in ("cpu", "ram", "storage", "battery", "gpu"):
             picked = _pick(report["components"].get(key),
-                           ("value", "score", "kind", "basis",
+                           ("value", "score", "kind", "category", "basis",
                             "health_percent", "wear_percent", "temp_c"))
             if picked:
                 comps[key] = picked
@@ -164,7 +164,7 @@ def _gemini_reply(message: str, context: dict | None, history: list | None = Non
             "variable on the backend, then restart the server.",
         )
 
-    model = os.environ.get("GEMINI_MODEL", "gemini-2.0-flash").strip()
+    model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
     prompt = message
     if history:
         turns = "\n".join(
@@ -200,6 +200,13 @@ def _gemini_reply(message: str, context: dict | None, history: list | None = Non
         # Never echo the key or upstream body. 400/401/403 usually mean a
         # bad/revoked key or wrong model; 429 is quota. Scanning/reports
         # keep working regardless.
+        if exc.code == 404:
+            raise HTTPException(
+                502,
+                "Byte's configured AI model is not supported by the AI "
+                "service. The site owner should set GEMINI_MODEL to a "
+                "currently supported model. Scanning and reports still work.",
+            )
         if exc.code in (400, 401, 403):
             raise HTTPException(
                 502,

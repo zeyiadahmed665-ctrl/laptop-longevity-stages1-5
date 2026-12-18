@@ -26,7 +26,8 @@ def test_measured_battery_and_wear_score_with_basis():
             "disk": {"type": "ssd", "wear": 7, "written_tb": 31}}
     r = A.analyze_core(bat, spec, {"free": 40})
     assert r["health"]["insufficient"] is False
-    assert set(r["health"]["measured_components"]) == {"battery", "ram", "storage"}
+    assert set(r["health"]["measured_components"]) == {"battery", "storage"}
+    assert "ram" in r["health"]["capacity_indicators"]
     assert 0 < r["score"] < 70
     assert any("24.2" in b["basis"] for b in r["health"]["basis"])
     assert any("بطارية" in x["name"] for x in r["risks"])
@@ -42,3 +43,22 @@ def test_paste_advice_only_on_measured_high_temp():
     spec["thermal_zone_c"] = 55
     r2 = A.analyze_core(None, spec, {"free": 50})
     assert not any(a["id"] in ("paste", "fan") for a in r2["actions"])
+
+
+def test_ram_and_free_space_alone_cannot_create_health_score():
+    spec = {"cpu": "Intel i5", "cores": 8, "ram_gb": 32, "free_pct": 80,
+            "thermal_zone_c": 50, "disk": {"type": "ssd"}}
+    r = A.analyze_core(None, spec, {"free": 80})
+    assert r["score"] is None and r["health"]["insufficient"] is True
+    assert r["health"]["health_indicators"] == []
+    assert r["health"]["capacity_indicators"]["ram"]["score"] > 0
+    assert "cpu_temperature" in r["health"]["operating_conditions"]
+
+
+def test_one_health_indicator_alone_is_insufficient():
+    bat = {"full": 3000, "design": 4000, "cycles": 100}
+    spec = {"cpu": "Intel i5", "cores": 8, "ram_gb": 16, "free_pct": 50,
+            "disk": {"type": "ssd"}}
+    r = A.analyze_core(bat, spec, {"free": 50})
+    assert r["score"] is None
+    assert r["health"]["health_indicators"] == ["battery"]

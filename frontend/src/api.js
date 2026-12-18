@@ -249,7 +249,7 @@ export async function askByte(message, history = [], options = {}) {
             explanation: scan.health.explanation.en,
           }
           report.components = Object.fromEntries(Object.entries(scan.components).map(([k, c]) => [k, {
-            value: c.value, score: c.score, kind: c.kind, basis: c.basis.en,
+            value: c.value, score: c.score, kind: c.kind, category: c.category, basis: c.basis.en,
             health_percent: c.healthPercent ?? null, wear_percent: c.wearPercent ?? null,
             temp_c: c.tempC ?? null,
           }]))

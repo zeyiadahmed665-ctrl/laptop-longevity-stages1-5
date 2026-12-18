@@ -529,9 +529,11 @@ def analyze_core(bat, spec, p):
     measured_n = sum(1 for e in ev if e["real"])
     measured_pct = round(100 * measured_n / len(ev), 1) if ev else 0.0
 
-    # Overall health from MEASURED components only (mirrors the frontend
-    # canonical scan report). Model/estimated components never count;
-    # with <2 measured components the score is null (insufficient data).
+    # Overall Health from measured hardware-HEALTH indicators only
+    # (battery health, disk wear, SMART) — mirrors frontend scanReport.js.
+    # RAM capacity/free space are capacity indicators and CPU temperature
+    # is an operating condition; none of them count toward health.
+    # With <2 health indicators the score is null (insufficient data).
     def _interp(points, x):
         if x <= points[0][0]:
             return points[0][1]
@@ -541,26 +543,28 @@ def analyze_core(bat, spec, p):
         return points[-1][1]
     _measured = {}
     if h is not None:
-        _measured["battery"] = (0.35, max(0.0, min(100.0, 100 - 60 * math.log(100 / max(h, 1)) / math.log(100 / 70))),
+        _measured["battery"] = (0.55, max(0.0, min(100.0, 100 - 60 * math.log(100 / max(h, 1)) / math.log(100 / 70))),
                                 f"measured battery health {h:.1f}%")
     _wear = (spec.get("disk") or {}).get("wear")
     _free = p.get("free")
-    _storage_scores = []
-    if _wear is not None:
-        _storage_scores.append(max(0.0, min(100.0, 100 - 60 * (_wear / 90))))
-    if _free is not None:
-        _storage_scores.append(_interp([(0, 10), (5, 35), (10, 60), (15, 80), (25, 95), (50, 100)], _free))
     if (spec.get("disk") or {}).get("smart_predict") is True:
-        _measured["storage"] = (0.30, 10.0, "SMART failure predicted (measured)")
-    elif _storage_scores:
-        _measured["storage"] = (0.30, min(_storage_scores),
-                                f"measured disk wear {_wear}%" if _wear is not None else f"measured free space {_free:g}%")
-    if temp_c is not None:
-        _measured["cpu"] = (0.20, _interp([(40, 100), (60, 95), (70, 85), (80, 65), (90, 40), (100, 15)], temp_c),
-                            f"measured CPU temperature {temp_c:.1f}C")
+        _measured["storage"] = (0.45, 10.0, "SMART failure predicted (measured)")
+    elif _wear is not None:
+        _measured["storage"] = (0.45, max(0.0, min(100.0, 100 - 60 * (_wear / 90))),
+                                f"measured disk wear {_wear}%")
+    _capacity = {}
     if spec.get("ram_gb") and not p.get("ram_estimated"):
-        _measured["ram"] = (0.15, _interp([(2, 20), (4, 35), (8, 60), (12, 75), (16, 90), (32, 100)], spec["ram_gb"]),
-                            f"measured RAM capacity {spec['ram_gb']} GB")
+        _capacity["ram"] = {"score": round(_interp([(2, 20), (4, 35), (8, 60), (12, 75), (16, 90), (32, 100)], spec["ram_gb"])),
+                            "basis": f"measured RAM capacity {spec['ram_gb']} GB (capacity/performance, not health)"}
+    if _free is not None:
+        _capacity["storage_free"] = {"score": round(_interp([(0, 10), (5, 35), (10, 60), (15, 80), (25, 95), (50, 100)], _free)),
+                                     "free_pct": _free, "warning": _free < 10,
+                                     "basis": "measured free space (capacity warning, not disk health)"}
+    _operating = {}
+    if temp_c is not None:
+        _operating["cpu_temperature"] = {"temp_c": temp_c,
+            "score": round(_interp([(40, 100), (60, 95), (70, 85), (80, 65), (90, 40), (100, 15)], temp_c)),
+            "basis": "measured operating condition at scan time, not long-term health"}
     if len(_measured) >= 2:
         _tw = sum(w for w, _, _ in _measured.values())
         health_score = round(sum(w * sc for w, sc, _ in _measured.values()) / _tw, 1)
@@ -568,14 +572,18 @@ def analyze_core(bat, spec, p):
                   "measured_components": sorted(_measured),
                   "basis": [{"component": k, "score": round(sc), "basis": b}
                             for k, (_, sc, b) in sorted(_measured.items())],
-                  "explanation": "Weighted average of measured components only; estimated/unavailable values are excluded."}
+                  "health_indicators": sorted(_measured),
+                  "capacity_indicators": _capacity, "operating_conditions": _operating,
+                  "explanation": "Overall Health from measured hardware-health indicators only (battery health, disk wear, SMART). RAM capacity/free space (capacity) and temperature (operating condition) are excluded."}
     else:
         health_score = None
         health = {"score": None, "status": "unavailable", "insufficient": True,
                   "measured_components": sorted(_measured),
                   "basis": [{"component": k, "score": round(sc), "basis": b}
                             for k, (_, sc, b) in sorted(_measured.items())],
-                  "explanation": "Not enough measured data for an overall health score (needs at least two measured components)."}
+                  "health_indicators": sorted(_measured),
+                  "capacity_indicators": _capacity, "operating_conditions": _operating,
+                  "explanation": "Not enough measured hardware-health indicators for an Overall Health Score (needs at least two of: battery health, disk wear, SMART). RAM capacity, free space and temperature do not count as health."}
     return {"evidence": ev, "measured_pct": measured_pct, "health": health,
             "score": health_score, "status": health["status"],
             "model_score_estimate": round(overall, 1),
@@ -950,8 +958,10 @@ async def full_scan_report(request: Request):
                             "cpu_temp_c", "ram_gb", "gpus", "storage_total_gb",
                             "storage_free_gb", "disk", "battery_health_percent")
                 if clean.get(k) not in (None, [], {})]
-    # Same measured-only health scoring as the frontend canonical report,
-    # so uploaded insights can never contradict the locally saved scan.
+    # Same health methodology as the frontend canonical report: Overall
+    # Health only from battery health / disk wear / SMART. RAM capacity
+    # and free space are capacity indicators; temperature is an operating
+    # condition. Neither counts toward health.
     def _interp(points, x):
         if x <= points[0][0]:
             return points[0][1]
@@ -961,29 +971,36 @@ async def full_scan_report(request: Request):
         return points[-1][1]
     _m = {}
     if bh is not None:
-        _m["battery"] = (0.35, max(0.0, min(100.0, 100 - 60 * math.log(100 / max(bh, 1)) / math.log(100 / 70))))
-    _ss = []
-    if wear is not None:
-        _ss.append(max(0.0, min(100.0, 100 - 60 * (wear / 90))))
-    if clean["storage_total_gb"] and clean["storage_free_gb"] is not None:
-        _ss.append(_interp([(0, 10), (5, 35), (10, 60), (15, 80), (25, 95), (50, 100)],
-                           100 * clean["storage_free_gb"] / clean["storage_total_gb"]))
+        _m["battery"] = (0.55, max(0.0, min(100.0, 100 - 60 * math.log(100 / max(bh, 1)) / math.log(100 / 70))))
     if clean["disk"]["smart_ok"] is False:
-        _m["storage"] = (0.30, 10.0)
-    elif _ss:
-        _m["storage"] = (0.30, min(_ss))
-    if clean["cpu_temp_c"] is not None:
-        _m["cpu"] = (0.20, _interp([(40, 100), (60, 95), (70, 85), (80, 65), (90, 40), (100, 15)], clean["cpu_temp_c"]))
+        _m["storage"] = (0.45, 10.0)
+    elif wear is not None:
+        _m["storage"] = (0.45, max(0.0, min(100.0, 100 - 60 * (wear / 90))))
+    _capacity = {}
     if clean["ram_gb"] is not None:
-        _m["ram"] = (0.15, _interp([(2, 20), (4, 35), (8, 60), (12, 75), (16, 90), (32, 100)], clean["ram_gb"]))
+        _capacity["ram"] = {"score": round(_interp([(2, 20), (4, 35), (8, 60), (12, 75), (16, 90), (32, 100)], clean["ram_gb"])),
+                            "basis": "RAM capacity (capacity/performance, not health)"}
+    if clean["storage_total_gb"] and clean["storage_free_gb"] is not None:
+        _fp = 100 * clean["storage_free_gb"] / clean["storage_total_gb"]
+        _capacity["storage_free"] = {"score": round(_interp([(0, 10), (5, 35), (10, 60), (15, 80), (25, 95), (50, 100)], _fp)),
+                                     "free_pct": round(_fp, 1), "warning": _fp < 10,
+                                     "basis": "free space (capacity warning, not disk health)"}
+    _operating = {}
+    if clean["cpu_temp_c"] is not None:
+        _operating["cpu_temperature"] = {"temp_c": clean["cpu_temp_c"],
+            "basis": "measured operating condition at scan time, not long-term health"}
     if len(_m) >= 2:
         _tw = sum(w for w, _ in _m.values())
         _score = round(sum(w * sc for w, sc in _m.values()) / _tw, 1)
         health = {"score": _score, "status": status(_score), "insufficient": False,
-                  "measured_components": sorted(_m)}
+                  "measured_components": sorted(_m), "health_indicators": sorted(_m),
+                  "capacity_indicators": _capacity, "operating_conditions": _operating,
+                  "explanation": "Overall Health from measured hardware-health indicators only (battery health, disk wear, SMART); capacity and temperature excluded."}
     else:
         health = {"score": None, "status": "unavailable", "insufficient": True,
-                  "measured_components": sorted(_m)}
+                  "measured_components": sorted(_m), "health_indicators": sorted(_m),
+                  "capacity_indicators": _capacity, "operating_conditions": _operating,
+                  "explanation": "Not enough measured hardware-health indicators (needs at least two of: battery health, disk wear, SMART); RAM capacity, free space and temperature do not count as health."}
     return {"ok": True, "stored": False, "report": clean, "insights": insights,
             "recommendations": recommendations, "unavailable": unavailable,
             "unavailable_reasons": unavailable_reasons, "measured": measured,

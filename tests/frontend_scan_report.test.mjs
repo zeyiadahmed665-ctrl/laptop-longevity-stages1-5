@@ -24,7 +24,11 @@ test('full scanner normalizes to one consistent scored report', () => {
   assert.equal(scan.components.battery.kind, 'measured')
   assert.equal(scan.health.insufficient, false)
   assert.ok(scan.health.score > 0 && scan.health.score < 70)
-  assert.deepEqual(scan.health.measuredComponents.sort(), ['battery', 'ram', 'storage'])
+  assert.deepEqual(scan.health.measuredComponents.sort(), ['battery', 'storage'])
+  assert.equal(scan.components.ram.category, 'capacity')
+  assert.equal(scan.components.ram.countsTowardHealth, false)
+  assert.equal(scan.components.storage.category, 'health')
+  assert.equal(scan.components.cpu.category, 'operating-condition')
   assert.ok(scan.insights.some((i) => /24\.2%/.test(i.en)))
   assert.equal(scan.unavailableReasons['CPU temperature'], 'no sensor')
   // No unsupported lifespan predictions anywhere.
@@ -85,4 +89,32 @@ test('legacy analysis with unsupported claims is filtered on read', () => {
   assert.match(scan.legacyRisks[0].name, /بطارية/)
   assert.deepEqual(scan.legacyActions.map((a) => a.id), ['bkp'])
   assert.equal(scan.health.insufficient, false)
+})
+
+test('RAM capacity + free disk alone cannot create a health score', () => {
+  const scan = normalizeScan({ ...fullRaw, cpu_temp_c: 55,
+    disk: { name: 'SSD', type: 'ssd', wear_percent: null, smart_ok: null },
+    battery: { charge_percent: 100, health_percent: null } }, 'full-scanner', 4000)
+  assert.equal(scan.health.score, null)
+  assert.equal(scan.health.insufficient, true)
+  assert.deepEqual(scan.health.healthIndicators, [])
+  assert.equal(scan.components.ram.score > 0, true) // capacity indicator still shown
+  assert.equal(scan.components.storage.score, null) // free space is not disk health
+  assert.equal(scan.components.storage.capacityScore > 0, true)
+  assert.match(scan.health.explanation.en, /do not count as health/)
+})
+
+test('one health indicator alone is insufficient; temperature never counts', () => {
+  const scan = normalizeScan({ ...fullRaw, cpu_temp_c: 50,
+    disk: { name: 'SSD', type: 'ssd', wear_percent: null, smart_ok: null } }, 'full-scanner', 5000)
+  assert.equal(scan.health.score, null)
+  assert.deepEqual(scan.health.healthIndicators, ['battery'])
+})
+
+test('SMART failure + battery health produce explained health score', () => {
+  const scan = normalizeScan({ ...fullRaw,
+    disk: { name: 'SSD', type: 'ssd', wear_percent: null, smart_ok: false } }, 'full-scanner', 6000)
+  assert.equal(scan.health.insufficient, false)
+  assert.deepEqual(scan.health.healthIndicators.sort(), ['battery', 'storage'])
+  assert.match(scan.health.explanation.en, /storage, battery/)
 })

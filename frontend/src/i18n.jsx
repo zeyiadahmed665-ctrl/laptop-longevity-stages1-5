@@ -88,6 +88,7 @@ const AR = {
   'You are offline: values were read locally; server analysis and Byte need internet.':
     'أنت دون إنترنت: قُرئت القيم محليًا؛ تحليل السيرفر وByte يحتاجان إنترنت.',
   'measured': 'مقاس', 'estimated': 'تقديري', 'unavailable': 'غير متاح',
+  'health': 'صحة هاردوير', 'capacity': 'سعة/أداء', 'operating-condition': 'حالة تشغيل',
   'visitor_os': 'نظام التشغيل', 'cores': 'الأنوية', 'ram_gb': 'الرامات (GB)', 'gpu': 'كارت الشاشة',
   'battery_charge_percent': 'شحن البطارية %', 'battery_health_percent': 'صحة البطارية %',
   'storage_quota_gb': 'حصة تخزين المتصفح (GB)', 'cpu_temperature': 'حرارة المعالج',

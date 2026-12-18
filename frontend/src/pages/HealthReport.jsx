@@ -136,7 +136,7 @@ export default function HealthReport() {
                       </div>
                       <span className="w-56 text-right text-[13px] text-slate-400">
                         {c?.score != null
-                          ? `${t('Score')} ${c.score}/100 · ${t(c.kind)}`
+                          ? `${t('Score')} ${c.score}/100 · ${t(c.kind)} · ${t(c.category || 'capacity')}`
                           : c?.value ? `${c.value} · ${t(c.kind)}` : t('Unavailable')}
                       </span>
                     </div>

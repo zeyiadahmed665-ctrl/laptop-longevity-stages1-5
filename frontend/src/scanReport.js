@@ -6,12 +6,16 @@
 // preliminary browser scan, local-agent analysis) are normalized on read;
 // new scans are saved already canonical.
 //
-// Health scoring rule (honest by construction):
-// - A component gets a score only from a MEASURED basis (battery health,
-//   disk wear/SMART/free space, RAM capacity, measured temperature).
-// - Estimated values are labelled and never counted into the overall score.
-// - Overall score needs >= 2 measured scored components; otherwise it is
-//   null and `insufficient` is true instead of a made-up number.
+// Health methodology (honest by construction) — three separate categories:
+// - Hardware HEALTH indicators: measured battery health, disk wear, SMART.
+//   Only these may contribute to the Overall Health Score.
+// - Capacity/performance indicators: RAM capacity, free storage space.
+//   Measured, displayed with their own indicator score/warning, but they
+//   are NOT hardware health and never count toward Overall Health.
+// - Operating conditions: measured CPU/GPU temperature at scan time.
+//   Context for the moment, not a long-term diagnosis, never counted.
+// - Overall Health needs >= 2 measured health indicators; otherwise null
+//   with `insufficient` true instead of a made-up number.
 // - No thermal-paste / fan / silicon lifespan predictions are produced:
 //   those cannot be measured by this app.
 import { reportStore } from './reportsDb.js'
@@ -47,31 +51,39 @@ export const ramScore = (gb) =>
 export const tempScore = (c) =>
   c == null ? null : interp([[40, 100], [60, 95], [70, 85], [80, 65], [90, 40], [100, 15]], c)
 
-const WEIGHTS = { battery: 0.35, storage: 0.30, cpu: 0.20, ram: 0.15 }
+const WEIGHTS = { battery: 0.55, storage: 0.45 }
+export const CATEGORY = { battery: 'health', storage: 'health', ram: 'capacity', cpu: 'operating-condition', gpu: 'operating-condition' }
 
 // components: {key: {value, score, kind, basis:{en,ar}, note}}
 export function computeHealth(components) {
-  const measured = Object.entries(components || {})
-    .filter(([key, c]) => WEIGHTS[key] !== undefined && c?.kind === 'measured' && num(c.score) != null)
+  const entries = Object.entries(components || {})
+  const measured = entries.filter(([key, c]) =>
+    WEIGHTS[key] !== undefined && (c?.category || CATEGORY[key]) === 'health' &&
+    c?.kind === 'measured' && num(c.score) != null)
   const basis = measured.map(([key, c]) => ({ component: key, score: Math.round(c.score), basis: c.basis }))
+  const excluded = entries
+    .filter(([key, c]) => c && (c.category || CATEGORY[key]) !== 'health' && c.score != null)
+    .map(([key, c]) => ({ component: key, category: c.category || CATEGORY[key] }))
   if (measured.length < 2) {
     return {
-      score: null, status: 'unavailable', insufficient: true, basis,
+      score: null, status: 'unavailable', insufficient: true, basis, excluded,
       measuredComponents: measured.map(([k]) => k),
+      healthIndicators: measured.map(([k]) => k),
       explanation: {
-        en: 'Not enough measured data for an overall health score (needs at least two measured components). Run the Full Scanner for a complete report.',
-        ar: 'لا توجد بيانات مقاسة كافية لدرجة صحة عامة (يلزم مكوّنان مقاسان على الأقل). شغّل الفاحص الكامل لتقرير كامل.',
+        en: 'Not enough measured hardware-health indicators for an Overall Health Score (needs at least two of: battery health, disk wear, SMART). RAM capacity, free space and temperature are shown separately and do not count as health.',
+        ar: 'لا توجد مؤشرات صحة هاردوير مقاسة كافية لدرجة صحة عامة (يلزم اثنان على الأقل من: صحة البطارية، استهلاك القرص، SMART). سعة الرامات والمساحة الفارغة والحرارة تُعرض منفصلة ولا تُحسب صحة.',
       },
     }
   }
   const tw = measured.reduce((s, [k]) => s + WEIGHTS[k], 0)
   const score = Math.round(measured.reduce((s, [k, c]) => s + WEIGHTS[k] * c.score, 0) / tw)
   return {
-    score, status: statusOf(score), insufficient: false, basis,
+    score, status: statusOf(score), insufficient: false, basis, excluded,
     measuredComponents: measured.map(([k]) => k),
+    healthIndicators: measured.map(([k]) => k),
     explanation: {
-      en: `Weighted average of measured components only (${measured.map(([k]) => k).join(', ')}). Estimated/unavailable values are excluded.`,
-      ar: `متوسط مرجّح للمكونات المقاسة فقط (${measured.map(([k]) => k).join('، ')}). القيم التقديرية وغير المتاحة مستبعدة.`,
+      en: `Overall Health from measured hardware-health indicators only (${measured.map(([k]) => k).join(', ')}). RAM capacity/free space (capacity) and temperature (operating condition) are excluded.`,
+      ar: `الصحة العامة من مؤشرات صحة الهاردوير المقاسة فقط (${measured.map(([k]) => k).join('، ')}). سعة الرامات/المساحة الفارغة (سعة) والحرارة (حالة تشغيل) مستبعدة.`,
     },
   }
 }
@@ -134,6 +146,7 @@ function finish({ kind, scannedAt, device, components, fields, unavailable, unav
 const comp = (key, value, score, kind, basisEn, basisAr, extra = {}) => ({
   key, value: value ?? null, score: score == null ? null : Math.round(score),
   status: statusOf(score), kind,
+  category: CATEGORY[key] || 'capacity', countsTowardHealth: CATEGORY[key] === 'health',
   basis: { en: basisEn, ar: basisAr }, ...extra,
 })
 
@@ -142,29 +155,28 @@ export function normalizeFullScanner(rep, scannedAt) {
   const bat = rep.battery || {}; const disk = rep.disk || {}
   const freePct = rep.storage_total_gb && rep.storage_free_gb != null
     ? Math.round((100 * rep.storage_free_gb) / rep.storage_total_gb) : null
-  const storageScores = [wearScore(num(disk.wear_percent)), freeScore(freePct)].filter((s) => s != null)
-  const storageScore = disk.smart_ok === false ? 10
-    : storageScores.length ? Math.min(...storageScores) : null
+  // Storage HEALTH = wear/SMART only; free space is a capacity warning.
+  const storageScore = disk.smart_ok === false ? 10 : wearScore(num(disk.wear_percent))
   const components = {
     cpu: comp('cpu', rep.cpu_model || null, tempScore(num(rep.cpu_temp_c)),
       rep.cpu_model || rep.cpu_temp_c != null ? 'measured' : 'unavailable',
-      rep.cpu_temp_c != null ? `measured CPU temperature ${rep.cpu_temp_c}°C` : 'CPU model/cores measured; temperature unavailable, so no CPU score',
-      rep.cpu_temp_c != null ? `حرارة معالج مقاسة ${rep.cpu_temp_c}°` : 'الموديل/الأنوية مقاسة؛ الحرارة غير متاحة فلا درجة للمعالج',
+      rep.cpu_temp_c != null ? `measured CPU temperature ${rep.cpu_temp_c}°C (operating condition at scan time, not long-term health)` : 'CPU model/cores measured; temperature unavailable',
+      rep.cpu_temp_c != null ? `حرارة معالج مقاسة ${rep.cpu_temp_c}° (حالة تشغيل لحظة الفحص، ليست صحة طويلة المدى)` : 'الموديل/الأنوية مقاسة؛ الحرارة غير متاحة',
       { model: rep.cpu_model || null, coresLogical: rep.cpu_cores_logical ?? null,
         coresPhysical: rep.cpu_cores_physical ?? null, tempC: num(rep.cpu_temp_c) }),
     ram: comp('ram', rep.ram_gb != null ? `${rep.ram_gb} GB` : null, ramScore(num(rep.ram_gb)),
       rep.ram_gb != null ? 'measured' : 'unavailable',
-      'measured RAM capacity', 'سعة رامات مقاسة', { gb: num(rep.ram_gb) }),
+      'measured RAM capacity — capacity/performance indicator, not RAM hardware health', 'سعة رامات مقاسة — مؤشر سعة/أداء، ليست صحة رامات', { gb: num(rep.ram_gb) }),
     storage: comp('storage',
       rep.storage_total_gb ? `${rep.storage_free_gb ?? '—'} / ${rep.storage_total_gb} GB free` : null,
       storageScore, storageScore != null ? 'measured' : 'unavailable',
       disk.smart_ok === false ? 'SMART failure predicted'
         : disk.wear_percent != null ? `measured disk wear ${disk.wear_percent}%`
-        : freePct != null ? `measured free space ${freePct}%` : 'disk wear/SMART unavailable',
+        : 'disk wear/SMART unavailable — free space below is capacity only, not disk health',
       disk.smart_ok === false ? 'SMART يتوقع فشل القرص'
         : disk.wear_percent != null ? `استهلاك قرص مقاس ${disk.wear_percent}%`
-        : freePct != null ? `مساحة فارغة مقاسة ${freePct}%` : 'استهلاك/SMART القرص غير متاح',
-      { freePct, wearPercent: num(disk.wear_percent), smartOk: disk.smart_ok ?? null,
+        : 'استهلاك/SMART القرص غير متاح — المساحة الفارغة سعة فقط وليست صحة قرص',
+      { freePct, capacityScore: freeScore(freePct), capacityWarning: freePct != null && freePct < 10, wearPercent: num(disk.wear_percent), smartOk: disk.smart_ok ?? null,
         totalGb: num(rep.storage_total_gb), freeGb: num(rep.storage_free_gb), disk }),
     battery: comp('battery',
       bat.health_percent != null ? `${bat.health_percent}% health` : bat.charge_percent != null ? `${bat.charge_percent}% charge` : null,
@@ -179,7 +191,7 @@ export function normalizeFullScanner(rep, scannedAt) {
     gpu: comp('gpu', (rep.gpus || []).map((g) => g.name).filter(Boolean).join(' + ') || null,
       tempScore(num(rep.gpus?.[0]?.temp_c)),
       (rep.gpus || []).length ? 'measured' : 'unavailable',
-      'GPU name measured; score only from measured temperature', 'اسم كارت الشاشة مقاس؛ الدرجة من الحرارة المقاسة فقط',
+      'GPU name measured; temperature is an operating condition only', 'اسم كارت الشاشة مقاس؛ الحرارة حالة تشغيل فقط',
       { gpus: rep.gpus || [] }),
   }
   // CPU/RAM identity without a measured score basis must not count overall.
@@ -218,8 +230,8 @@ export function normalizeBrowserScan(rep, scannedAt) {
       'أنوية من المتصفح؛ موديل/حرارة المعالج غير متاحة فلا درجة', { coresLogical: cores ?? null, tempC: null }),
     ram: comp('ram', ramGb != null ? `~${ramGb} GB (estimated)` : null, ramScore(num(ramGb)),
       ramGb != null ? 'estimated' : 'unavailable',
-      'browser-capped RAM estimate; excluded from overall score',
-      'تقدير رامات من المتصفح؛ مستبعد من الدرجة العامة', { gb: num(ramGb) }),
+      'browser-capped RAM capacity estimate (capacity indicator, never health)',
+      'تقدير سعة رامات من المتصفح (مؤشر سعة، ليس صحة أبدًا)', { gb: num(ramGb) }),
     storage: comp('storage', null, null, 'unavailable',
       'browser storage quota is not disk size/health', 'حصة تخزين المتصفح ليست حجم/صحة القرص',
       { freePct: null, wearPercent: null, smartOk: null }),
@@ -250,23 +262,22 @@ export function normalizeAnalysis(rep, scannedAt) {
   const batHealth = num(card('battery')?.health_percent)
   const ramGb = parseFloat(card('ram')?.value)
   const freePct = parseFloat((card('ssd')?.note || '').match(/فاضي ([\d.]+)%/)?.[1])
-  const storageScores = [wearScore(Number.isFinite(wear) ? wear : null), freeScore(Number.isFinite(freePct) ? freePct : null)]
-    .filter((s) => s != null)
+  const storageScore = wearScore(Number.isFinite(wear) ? wear : null)
   const components = {
     cpu: comp('cpu', card('cpu')?.value || null, tempScore(Number.isFinite(temp) ? temp : null),
       card('cpu')?.value && card('cpu').value !== 'غير معروف' ? 'measured' : 'unavailable',
-      Number.isFinite(temp) ? `measured temperature ${temp}°C` : 'CPU identity measured; temperature unavailable, so no CPU score',
+      Number.isFinite(temp) ? `measured temperature ${temp}°C (operating condition)` : 'CPU identity measured; temperature unavailable',
       Number.isFinite(temp) ? `حرارة مقاسة ${temp}°` : 'المعالج معروف؛ الحرارة غير متاحة فلا درجة',
       { model: card('cpu')?.value || null, tempC: Number.isFinite(temp) ? temp : null }),
     ram: comp('ram', card('ram')?.value || null, ramScore(Number.isFinite(ramGb) ? ramGb : null),
-      Number.isFinite(ramGb) ? 'measured' : 'unavailable', 'measured RAM capacity', 'سعة رامات مقاسة',
+      Number.isFinite(ramGb) ? 'measured' : 'unavailable', 'measured RAM capacity — capacity/performance indicator, not RAM hardware health', 'سعة رامات مقاسة — مؤشر سعة/أداء، ليست صحة رامات',
       { gb: Number.isFinite(ramGb) ? ramGb : null }),
     storage: comp('storage', card('ssd')?.value || null,
-      storageScores.length ? Math.min(...storageScores) : null,
-      storageScores.length ? 'measured' : 'unavailable',
-      Number.isFinite(wear) ? `measured disk wear ${wear}%` : Number.isFinite(freePct) ? `measured free space ${freePct}%` : 'disk wear unavailable',
-      Number.isFinite(wear) ? `استهلاك قرص مقاس ${wear}%` : Number.isFinite(freePct) ? `مساحة فارغة مقاسة ${freePct}%` : 'استهلاك القرص غير متاح',
-      { freePct: Number.isFinite(freePct) ? freePct : null, wearPercent: Number.isFinite(wear) ? wear : null, smartOk: null }),
+      storageScore,
+      storageScore != null ? 'measured' : 'unavailable',
+      Number.isFinite(wear) ? `measured disk wear ${wear}%` : 'disk wear unavailable — free space is capacity only, not disk health',
+      Number.isFinite(wear) ? `استهلاك قرص مقاس ${wear}%` : 'استهلاك القرص غير متاح — المساحة الفارغة سعة فقط',
+      { freePct: Number.isFinite(freePct) ? freePct : null, capacityScore: freeScore(Number.isFinite(freePct) ? freePct : null), capacityWarning: Number.isFinite(freePct) && freePct < 10, wearPercent: Number.isFinite(wear) ? wear : null, smartOk: null }),
     battery: comp('battery', batHealth != null ? `${batHealth}% health` : null, batteryScore(batHealth),
       batHealth != null ? 'measured' : 'unavailable',
       batHealth != null ? `measured battery health ${batHealth}%` : 'battery health unavailable',
@@ -295,7 +306,26 @@ export function normalizeAnalysis(rep, scannedAt) {
 
 export function normalizeScan(payload, kind, scannedAt) {
   if (!payload || typeof payload !== 'object') return null
-  if (payload.schema === SCAN_SCHEMA) return payload
+  if (payload.schema === SCAN_SCHEMA) {
+    // Re-derive categories/health so reports saved under the old
+    // methodology never keep a misleading Overall Health score.
+    const components = { ...payload.components }
+    for (const [key, c] of Object.entries(components)) {
+      if (!c) continue
+      components[key] = { ...c, category: CATEGORY[key] || c.category || 'capacity',
+        countsTowardHealth: CATEGORY[key] === 'health' }
+    }
+    const st = components.storage
+    if (st) {
+      st.score = st.smartOk === false ? 10 : wearScore(num(st.wearPercent))
+      st.status = statusOf(st.score)
+      st.kind = st.score != null ? 'measured' : 'unavailable'
+      st.capacityScore = freeScore(num(st.freePct))
+      st.capacityWarning = st.freePct != null && st.freePct < 10
+    }
+    const health = computeHealth(components)
+    return { ...payload, components, health, score: health.score, status: health.status }
+  }
   if (kind === 'full-scanner' || payload.scanner === 'laptop-longevity-full-scanner') {
     return normalizeFullScanner(payload, scannedAt)
   }
