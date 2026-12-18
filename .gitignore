@@ -3,13 +3,10 @@ node_modules/
 __pycache__/
 .pytest_cache/
 .env
-.env.local
-data-portable/
-*.log
-
-# Extra private and generated files
 .env.*
 !.env.example
+data-portable/
+*.log
 *.pem
 *.key
 *.jsonl

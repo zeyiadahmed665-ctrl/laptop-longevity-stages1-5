@@ -66,7 +66,13 @@ def mc_summary(model: dict, n: int = 5000) -> dict:
 def frames(result: dict) -> Dict[str, pd.DataFrame]:
     comp = pd.DataFrame(result["cards"]).set_index("key")[["title", "value", "score", "status", "note"]]
 
-    risks = pd.DataFrame(result["risks"])
+    risks = pd.DataFrame(result.get("risks") or [])
+    for col, default in (("name", ""), ("months", 0), ("lo", None), ("hi", None),
+                         ("from", ""), ("to", ""), ("sev", ""), ("why", "")):
+        if col not in risks.columns:
+            risks[col] = default
+    risks["lo"] = risks["lo"].fillna(risks["months"])
+    risks["hi"] = risks["hi"].fillna(risks["months"])
     risks["years"] = (risks["months"] / 12).round(2)
     risks = risks.sort_values("months").reset_index(drop=True)[["name", "months", "years", "lo", "hi", "from", "to", "sev", "why"]]
 

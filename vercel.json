@@ -1,7 +1,7 @@
 {
   "functions": {
     "api/index.py": {
-      "includeFiles": "{index.html,guide.html,data/**,*.py,frontend/dist/**}"
+      "includeFiles": "{legacy.html,guide.html,data/**,*.py,frontend/dist/index.html,frontend/dist/assets/**}"
     }
   },
   "rewrites": [

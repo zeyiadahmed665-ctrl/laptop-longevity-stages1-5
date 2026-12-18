@@ -591,7 +591,7 @@ FRONTEND_DIST = os.path.join(BASE, "frontend", "dist")
 def index():
     # New React frontend when built; legacy page otherwise.
     built = os.path.join(FRONTEND_DIST, "index.html")
-    return FileResponse(built if os.path.exists(built) else os.path.join(BASE, "index.html"))
+    return FileResponse(built if os.path.exists(built) else os.path.join(BASE, "legacy.html"))
 
 
 @app.get("/assets/{path:path}")
@@ -611,7 +611,8 @@ def guide():
 @app.get("/api/health")
 def api_health():
     return {"ok": True, "mode": "cloud" if IS_CLOUD else "local", "os": platform.system(),
-            "admin": False if IS_CLOUD else collectors.is_admin(), "version": VERSION}
+            "admin": False if IS_CLOUD else collectors.is_admin(), "version": VERSION,
+            "frontend": "react" if os.path.exists(os.path.join(FRONTEND_DIST, "index.html")) else "legacy"}
 
 
 @app.get("/api/local")
@@ -673,7 +674,12 @@ async def api_report(request: Request):
         body = body["analysis"]
     if lang not in ("en", "ar"):
         lang = "ar"
-    return await run_in_threadpool(analytics.build_report, body, lang)
+    if not all(k in body for k in ("cards", "risks", "evidence", "curve", "model")):
+        raise HTTPException(400, "Incomplete analysis: run a scan first, then export.")
+    try:
+        return await run_in_threadpool(analytics.build_report, body, lang)
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise HTTPException(400, "Malformed analysis data: run a scan first, then export.")
 
 
 @app.post("/api/report.zip")
@@ -686,7 +692,12 @@ async def api_report_zip(request: Request):
         raise HTTPException(400, "Invalid request body.")
     if not isinstance(payload, dict):
         raise HTTPException(400, "Invalid request body.")
-    data = await run_in_threadpool(analytics.build_zip, payload)
+    if not all(k in payload for k in ("cards", "risks", "evidence", "curve", "model")):
+        raise HTTPException(400, "Incomplete analysis: run a scan first, then export.")
+    try:
+        data = await run_in_threadpool(analytics.build_zip, payload)
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise HTTPException(400, "Malformed analysis data: run a scan first, then export.")
     return Response(data, media_type="application/zip",
                     headers={"Content-Disposition": "attachment; filename=laptop-longevity-report.zip"})
 
