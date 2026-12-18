@@ -1,3 +1,5 @@
+# HISTORICAL — superseded by FINAL_ACCEPTANCE_AUDIT.md
+
 # Diff review — audit/full-project-testing (db279c6) vs main (b5fe407)
 Merge-base: ca18ec4. Audit: 8 commits ahead. Main: 12 commits ahead.
 

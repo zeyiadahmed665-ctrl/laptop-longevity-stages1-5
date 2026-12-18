@@ -1,5 +1,8 @@
 # Post-Merge Acceptance — Laptop Longevity
 
+> Historical. The single authoritative report is
+> `reports/FINAL_ACCEPTANCE_AUDIT.md`.
+
 - PR #7 merged into `main` at `cbcd5ef` with زياد's approval (2026-12-18).
 - Production on Vercel serves the new React bundle; `/api/health` = frontend react; scanner download 200.
 - Tests at merge: Python 75 passed, Node 11 passed, UI acceptance 18/18 (pre-merge audit).

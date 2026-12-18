@@ -29,6 +29,17 @@ function check(name, fn) {
   catch (e) { results.push(`FAIL ${name}: ${e.message}`); process.exitCode = 1 }
 }
 
+// The deployed bundle must contain both UI images. Vite copies them from
+// frontend/public/assets, and the backend serves them from dist/assets;
+// fail acceptance if either built asset is missing or empty.
+for (const image of ['background.jpg', 'byte-avatar.png']) {
+  check(`dist asset exists: frontend/dist/assets/${image}`, () => {
+    const file = path.join(ROOT, 'frontend', 'dist', 'assets', image)
+    assert.ok(fs.existsSync(file), `missing ${file}`)
+    assert.ok(fs.statSync(file).size > 0, `empty ${file}`)
+  })
+}
+
 let ws, msgId = 0
 const pending = new Map()
 const fetchPaused = []
