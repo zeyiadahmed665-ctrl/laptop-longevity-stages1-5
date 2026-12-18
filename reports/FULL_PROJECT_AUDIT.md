@@ -23,3 +23,11 @@ so Vercel serves React.
 ## Remaining blockers
 Live Gemini key test, real-device battery verification, Windows build/test,
 Vercel public-access confirmation.
+
+## Final verification (55f297b lineage)
+- pytest: 40 passed in 4.60s
+- Valid scan payload -> /api/report 200 with charts/tables; /api/report.zip 200, 148784 bytes, valid zip (components.csv, risks.csv, evidence.csv, curve.csv, degradation.png)
+- Health frontend=react; Vercel config includes frontend/dist explicitly, no root legacy index.html
+- Cloud mode: hardware scan/local endpoints blocked; local mode scan 200
+- .gitignore retains all security exclusions; no secrets tracked
+- BLOCKED: live Gemini, real battery, Windows EXE
