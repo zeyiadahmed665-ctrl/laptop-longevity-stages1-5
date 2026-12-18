@@ -122,6 +122,27 @@ const AR = {
     'شغّل فحص متصفح أوليًا أو نزّل الفاحص الكامل للتقرير الكامل.',
   'Your latest saved report': 'آخر تقرير محفوظ لك', 'is kept on this device.': 'محفوظ على هذا الجهاز.',
   'Public website': 'الموقع العام',
+  'Language': 'اللغة', 'Saved reports on this device': 'التقارير المحفوظة على هذا الجهاز',
+  'Delete all local reports': 'حذف كل التقارير المحلية',
+  'All locally saved reports were deleted from this device.': 'تم حذف كل التقارير المحفوظة محليًا من هذا الجهاز.',
+  'Reports are stored only in this browser (IndexedDB) under a random local profile id. Nothing is uploaded unless you explicitly approve it on the Full Scan page.':
+    'التقارير مخزنة فقط في هذا المتصفح (IndexedDB) تحت معرف ملف محلي عشوائي. لا شيء يُرفع إلا بموافقتك الصريحة في صفحة الفحص الكامل.',
+  'scan your own laptop from one public link and keep your report privately on your device.':
+    'افحص لابتوبك من رابط عام واحد واحتفظ بتقريرك بخصوصية على جهازك.',
+  'Preliminary browser scan: measured / estimated / unavailable labels, never invented values.':
+    'فحص متصفح أولي: تصنيفات مقاس/تقديري/غير متاح، بدون قيم مختلقة أبدًا.',
+  'Full Scanner: a small program you download and launch yourself for CPU, GPU, RAM, storage, battery, SMART and temperatures when your system allows.':
+    'الفاحص الكامل: برنامج صغير تنزّله وتشغّله بنفسك للمعالج وكارت الشاشة والرامات والتخزين والبطارية وSMART والحرارة عندما يسمح نظامك.',
+  'Privacy: reports stay in your browser; upload only with your explicit consent, and the server does not store them.':
+    'الخصوصية: التقارير تبقى في متصفحك؛ الرفع بموافقتك الصريحة فقط، والسيرفر لا يخزنها.',
+  'Offline: after the page loads, browser scan, local scanner connection, and saved reports work without internet. Byte and server insights need internet.':
+    'دون إنترنت: بعد تحميل الصفحة، فحص المتصفح والاتصال بالفاحص المحلي والتقارير المحفوظة تعمل دون إنترنت. Byte وتحليل السيرفر يحتاجان إنترنت.',
+  'Byte explains your real saved report and never invents measurements.':
+    'Byte يشرح تقريرك المحفوظ الحقيقي ولا يخترع قياسات أبدًا.',
+  'Your latest locally saved report': 'آخر تقرير محفوظ محليًا لك',
+  'kept privately on this device': 'محفوظ بخصوصية على هذا الجهاز',
+  'No local report yet. Run a scan on the Full Scan page and your report will be kept here on your device.':
+    'لا يوجد تقرير محلي بعد. شغّل فحصًا من صفحة الفحص الكامل وسيُحفظ تقريرك هنا على جهازك.',
 }
 
 // Backend analysis text is generated in Arabic. When English is selected,
