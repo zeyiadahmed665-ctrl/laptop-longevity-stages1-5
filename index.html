@@ -1,0 +1,739 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Laptop Longevity Master</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Inter:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* ───────── Design tokens ───────── */
+:root{
+  --bg:#080c15;--bg2:#0d1424;--surf:rgba(255,255,255,.035);--surf2:rgba(255,255,255,.06);
+  --line:rgba(148,163,184,.16);--line2:rgba(148,163,184,.28);
+  --pri:#3b82f6;--pri2:#60a5fa;--gold:#f5b942;
+  --ok:#34d399;--warn:#f5b942;--crit:#f87171;
+  --tx:#e8edf6;--mut:#8b97ad;--r:18px;--ease:cubic-bezier(.22,.8,.2,1)
+}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth}
+body{font-family:Cairo,Inter,system-ui,sans-serif;background:var(--bg);color:var(--tx);min-height:100vh;overflow-x:hidden;-webkit-font-smoothing:antialiased}
+:focus-visible{outline:2px solid var(--pri2);outline-offset:3px;border-radius:8px}
+::selection{background:#3b82f655}
+
+/* ───────── Animated backdrop (GPU-friendly: transform/opacity only) ───────── */
+.aurora{position:fixed;inset:0;z-index:-2;overflow:hidden;background:linear-gradient(180deg,var(--bg),var(--bg2))}
+.aurora i{position:absolute;width:62vmax;height:62vmax;border-radius:50%;will-change:transform;opacity:.5}
+.aurora i:nth-child(1){background:radial-gradient(closest-side,rgba(59,130,246,.30),transparent);top:-30vmax;right:-18vmax;animation:drift1 24s ease-in-out infinite alternate}
+.aurora i:nth-child(2){background:radial-gradient(closest-side,rgba(96,165,250,.20),transparent);bottom:-34vmax;left:-20vmax;animation:drift2 30s ease-in-out infinite alternate}
+@keyframes drift1{to{transform:translate3d(-9vmax,7vmax,0) scale(1.12)}}
+@keyframes drift2{to{transform:translate3d(10vmax,-8vmax,0) scale(1.1)}}
+.aurora:after{content:"";position:absolute;inset:0;background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:64px 64px;opacity:.22;-webkit-mask-image:radial-gradient(ellipse at 50% 0%,#000 10%,transparent 70%);mask-image:radial-gradient(ellipse at 50% 0%,#000 10%,transparent 70%)}
+
+/* ───────── Nav ───────── */
+nav{position:sticky;top:0;z-index:20;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);background:rgba(8,12,21,.62);border-bottom:1px solid var(--line)}
+.nav-in{display:flex;justify-content:space-between;align-items:center;max-width:1180px;margin:auto;padding:12px 20px}
+.logo{display:flex;align-items:center;gap:10px;font-family:Inter,sans-serif;font-weight:800;letter-spacing:.08em;font-size:14px;direction:ltr}
+.logo b{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:linear-gradient(135deg,var(--pri),var(--pri2));color:#06101e;font-size:14px}
+.pill{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut);padding:6px 14px;border-radius:99px;background:var(--surf);border:1px solid var(--line)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--crit)}
+.dot.on{background:var(--ok);animation:ping 2.2s infinite}
+@keyframes ping{0%{box-shadow:0 0 0 0 rgba(52,211,153,.55)}70%,100%{box-shadow:0 0 0 9px rgba(52,211,153,0)}}
+
+main{max-width:1180px;margin:auto;padding:0 20px 70px}
+
+/* ───────── Hero ───────── */
+.hero{text-align:center;padding:54px 0 30px}
+.eyebrow{display:inline-flex;gap:8px;align-items:center;font-size:12px;font-weight:700;color:var(--pri2);padding:6px 14px;border-radius:99px;border:1px solid rgba(96,165,250,.3);background:rgba(96,165,250,.07);margin-bottom:20px}
+h1{font-weight:800;font-size:clamp(32px,5.6vw,60px);line-height:1.25;background:linear-gradient(100deg,#fff 15%,#b9d2ff 45%,var(--pri2) 85%);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shine 8s ease-in-out infinite alternate}
+@keyframes shine{to{background-position:100% 0}}
+.hero p{color:var(--mut);max-width:660px;margin:16px auto 28px;line-height:2}
+.stack{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:26px;direction:ltr}
+.chip{font:600 12px Inter,sans-serif;padding:6px 13px;border-radius:9px;background:var(--surf);border:1px solid var(--line);color:#c4cee2;transition:.25s var(--ease)}
+.chip:hover{transform:translateY(-3px);border-color:var(--pri);color:#fff}
+
+/* ───────── Buttons ───────── */
+.cta{position:relative;isolation:isolate;border:0;cursor:pointer;font:inherit;font-weight:800;font-size:17px;color:#fff;padding:16px 42px;border-radius:16px;background:linear-gradient(135deg,#3b7bf0,#2b63d6);box-shadow:0 12px 34px -10px rgba(59,130,246,.7);transition:transform .3s var(--ease),box-shadow .3s}
+.cta:hover{transform:translateY(-3px);box-shadow:0 18px 44px -10px rgba(59,130,246,.85)}
+.cta:active{transform:translateY(0) scale(.98)}
+.cta:disabled{opacity:.85;cursor:wait;transform:none}
+.sp{width:16px;height:16px;border:3px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;display:inline-block;animation:rot .8s linear infinite;vertical-align:middle;margin-inline-start:10px}
+@keyframes rot{to{transform:rotate(360deg)}}
+.btn{font:inherit;font-weight:700;font-size:14px;cursor:pointer;padding:10px 20px;border-radius:12px;border:1px solid var(--line2);background:var(--surf2);color:var(--tx);transition:.25s var(--ease)}
+.btn:hover:not(:disabled){border-color:var(--pri);background:rgba(59,130,246,.14);transform:translateY(-2px)}
+.btn.pri{background:linear-gradient(135deg,#3b7bf0,#2b63d6);border-color:transparent}
+.btn:disabled{opacity:.6;cursor:wait}
+.link{background:none;border:0;color:var(--pri2);cursor:pointer;font:inherit;margin-top:20px;font-size:14px;font-weight:600}
+.link:hover{text-decoration:underline}
+#phase{min-height:22px;margin-top:14px;font-size:13px;color:var(--mut)}
+
+/* ───────── Surfaces ───────── */
+.g{background:var(--surf);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid var(--line);border-radius:var(--r);padding:22px}
+.rise{opacity:0;transform:translateY(24px);transition:opacity .8s var(--ease),transform .8s var(--ease);transition-delay:calc(var(--i,0)*70ms)}
+.rise.show{opacity:1;transform:none}
+#adv{display:none;margin-top:20px;text-align:right}#adv.open{display:block;animation:in .5s var(--ease)}
+@keyframes in{from{opacity:0;transform:translateY(-10px)}}
+.grid{display:grid;gap:14px}.g2{grid-template-columns:repeat(2,1fr)}.g4{grid-template-columns:repeat(4,1fr)}
+label.f{font-size:12px;color:var(--mut);display:flex;flex-direction:column;gap:6px}
+input,select{background:#0a1120;border:1px solid var(--line2);color:var(--tx);border-radius:11px;padding:10px;font:inherit;font-size:14px;outline:none;transition:.2s}
+input:focus,select:focus{border-color:var(--pri);box-shadow:0 0 0 3px rgba(59,130,246,.2)}
+.drop{display:flex;flex-direction:column;align-items:center;gap:4px;padding:20px 10px;border:1.5px dashed rgba(59,130,246,.5);border-radius:15px;cursor:pointer;text-align:center;font-size:13px;transition:.3s var(--ease)}
+.drop:hover,.drop.over{border-color:var(--pri2);background:rgba(96,165,250,.07);transform:translateY(-2px)}
+.drop.has{border-style:solid;border-color:var(--ok);background:rgba(52,211,153,.06)}
+.drop i{font-style:normal;font-size:28px}
+
+/* ───────── Results ───────── */
+#res{display:none;margin-top:10px;scroll-margin-top:70px}
+.top{display:grid;grid-template-columns:260px 1fr;gap:14px;align-items:stretch}
+.gauge{position:relative;width:200px;height:200px;margin:auto}
+.gauge svg{overflow:visible}
+.ticks{transform-origin:60px 60px}
+.kp{background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:16px;text-align:center;transition:.3s var(--ease)}
+.kp:hover{border-color:var(--line2);transform:translateY(-3px)}
+.kp small{color:var(--mut);font-size:12px}.kp b{display:block;font:800 24px Inter,Cairo,sans-serif;margin-top:4px}
+h2{font-size:17px;font-weight:800;margin:36px 0 14px;display:flex;align-items:center;gap:10px}
+h2:before{content:"";width:4px;height:20px;border-radius:4px;background:linear-gradient(var(--pri),var(--pri2))}
+.cd{--k:var(--ok);padding:16px;border-radius:16px;background:var(--surf);border:1px solid var(--line);position:relative;overflow:hidden;transition:transform .35s var(--ease),border-color .3s}
+.cd:before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:var(--k);opacity:.9}
+.cd:hover{transform:translateY(-5px);border-color:color-mix(in srgb,var(--k) 55%,transparent)}
+.cd.warn{--k:var(--warn)}.cd.crit{--k:var(--crit)}
+.bar{height:6px;border-radius:9px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:10px}
+.bar i{display:block;height:100%;width:0;border-radius:9px;background:var(--k);transition:width 1.4s var(--ease)}
+.bd{font-size:11px;font-weight:800;padding:2px 10px;border-radius:99px;background:color-mix(in srgb,var(--k) 18%,transparent);color:var(--k)}
+.rk{display:grid;grid-template-columns:200px 1fr 160px;gap:16px;align-items:center;padding:13px 0;border-bottom:1px solid var(--line);--k:var(--ok)}
+.rk:last-child{border:0}
+.rk.warn{--k:var(--warn)}.rk.crit{--k:var(--crit)}.rk .bar{margin:0;height:8px}
+.ev{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px}
+.ev:last-child{border:0}
+.tag{font-size:11px;padding:2px 10px;border-radius:99px;font-weight:800}.tag.r{background:rgba(52,211,153,.14);color:var(--ok)}.tag.e{background:rgba(245,185,66,.14);color:var(--warn)}
+.ck{display:flex;gap:12px;padding:14px;border-radius:14px;background:var(--surf);border:1px solid var(--line);cursor:pointer;transition:.25s var(--ease)}
+.ck:hover{border-color:var(--pri);transform:translateY(-2px)}.ck input{accent-color:var(--pri);width:18px;height:18px;margin-top:3px}
+.ck.done{opacity:.5}.ck.done b{text-decoration:line-through}
+
+/* ───────── Data lab ───────── */
+.mcgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+.tabs{display:flex;gap:6px;margin:18px 0 12px;flex-wrap:wrap}
+.tab{font:700 13px Cairo;padding:7px 16px;border-radius:99px;border:1px solid var(--line);background:transparent;color:var(--mut);cursor:pointer;transition:.25s}
+.tab.on{background:rgba(59,130,246,.16);border-color:var(--pri);color:#fff}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{background:var(--surf2);color:var(--mut);font-weight:700;padding:10px 12px;text-align:right;white-space:nowrap}
+td{padding:10px 12px;border-top:1px solid var(--line);white-space:nowrap}
+tbody tr{transition:.2s}tbody tr:hover{background:var(--surf)}
+.imgs{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin-top:6px}
+.imgs img{width:100%;height:auto;border-radius:14px;border:1px solid var(--line);display:block;opacity:0;transform:scale(.97);animation:pop .7s var(--ease) forwards;animation-delay:calc(var(--i,0)*120ms)}
+@keyframes pop{to{opacity:1;transform:none}}
+.ltr{direction:ltr;text-align:left}
+
+.ban{margin:16px auto 0;max-width:760px;padding:12px 16px;border-radius:14px;font-size:13px;line-height:1.95;text-align:right;border:1px solid var(--line2);background:var(--surf)}
+.ban.warn{border-color:rgba(245,185,66,.5);background:rgba(245,185,66,.07);color:#f5d58a}
+.ban.info{border-color:rgba(59,130,246,.45);background:rgba(59,130,246,.08)}
+.ban a{color:var(--pri2);font-weight:700}
+.ban code{direction:ltr;display:inline-block;background:rgba(0,0,0,.3);padding:0 8px;border-radius:6px}
+.src{color:var(--mut);font-size:11px;margin-inline-start:6px;font-weight:500}
+.dv{display:flex;justify-content:space-between;gap:14px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px}.dv:last-child{border:0}
+.dv span:last-child{direction:ltr;text-align:left;word-break:break-word}
+.sv{display:inline-block;font-size:11px;font-weight:800;padding:2px 10px;border-radius:99px}
+.sv.high{background:rgba(248,113,113,.16);color:var(--crit)}.sv.medium{background:rgba(245,185,66,.16);color:var(--warn)}.sv.low{background:rgba(148,163,184,.16);color:var(--mut)}
+.fd{padding:14px 0;border-bottom:1px solid var(--line);font-size:13px;line-height:1.9}.fd:last-child{border:0}
+.fd ul{margin:6px 18px 0;color:var(--mut)}.fd .pth{direction:ltr;text-align:left;color:var(--mut);font-size:12px;word-break:break-all}
+.fd button{font:inherit;font-size:12px;font-weight:700;padding:4px 12px;border-radius:9px;border:1px solid var(--line2);background:var(--surf2);color:var(--tx);cursor:pointer;margin-inline-end:6px}
+.pbar{height:8px;border-radius:99px;background:var(--surf2);overflow:hidden;margin:12px 0}.pbar i{display:block;height:100%;width:30%;background:linear-gradient(90deg,var(--pri),var(--pri2));animation:slide 1.2s ease-in-out infinite alternate;will-change:transform}
+@keyframes slide{to{transform:translateX(-233%)}}
+footer{text-align:center;color:var(--mut);font-size:12px;margin-top:40px;line-height:2}
+
+@media(max-width:820px){.top{grid-template-columns:1fr}.g4,.mcgrid{grid-template-columns:repeat(2,1fr)}.rk{grid-template-columns:1fr;gap:8px}.imgs{grid-template-columns:1fr}.top .g2{grid-template-columns:repeat(2,1fr)!important}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}.rise{opacity:1;transform:none}}
+
+/* ═════════════════ UI v3 — dark space + electric blue, pill nav, 3D ID card ═════════════════ */
+:root{--bg:#070b14;--bg2:#0d1322;--card:#111827;--card2:#141d31;--surf:rgba(17,24,39,.62);--surf2:rgba(255,255,255,.06);
+  --line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.16);--pri:#3b82f6;--pri-d:#2563eb;--pri2:#60a5fa;--mut:#94a3b8;--tx:#fff;--hl:rgba(59,130,246,.5)}
+body.loading{overflow:hidden}
+.aurora i:nth-child(1){background:radial-gradient(closest-side,rgba(37,99,235,.34),transparent)}
+.aurora i:nth-child(2){background:radial-gradient(closest-side,rgba(59,130,246,.18),transparent)}
+#stars{position:fixed;inset:0;z-index:-1;width:100%;height:100%;pointer-events:none}
+body.fx-off #stars{display:none}body.fx-off .aurora i{animation:none}
+
+/* preloader */
+#pre{position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:radial-gradient(60vmax 40vmax at 50% 40%,#0d1730,#070b14 70%);transition:opacity .7s var(--ease),transform .9s var(--ease);will-change:opacity,transform}
+#pre.out{opacity:0;transform:scale(1.04);pointer-events:none}
+#pre .box{width:min(440px,84vw);text-align:center;direction:ltr}
+#pre .num{font:800 clamp(72px,18vw,128px)/1 Inter,sans-serif;letter-spacing:-.04em;background:linear-gradient(180deg,#fff,#93b4ff);-webkit-background-clip:text;background-clip:text;color:transparent;font-variant-numeric:tabular-nums}
+#pre .num small{font-size:.36em;color:var(--pri);-webkit-text-fill-color:var(--pri);margin-inline-start:4px}
+#pre .bar{height:4px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden;margin:20px 0 14px}
+#pre .bar i{display:block;height:100%;width:100%;transform-origin:left;transform:scaleX(0);background:linear-gradient(90deg,var(--pri-d),#7aa7ff);box-shadow:0 0 18px var(--pri)}
+#pre .lbl{font:600 12px Inter,Cairo,sans-serif;letter-spacing:.18em;color:var(--mut);text-transform:uppercase;min-height:18px}
+#pre .lg{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:26px;font:800 13px Inter;letter-spacing:.24em;color:#cbd5e1}
+
+/* floating pill nav */
+nav{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:50;border:0;background:none;backdrop-filter:none;-webkit-backdrop-filter:none;width:max-content;max-width:calc(100vw - 20px)}
+.pn{position:relative;display:flex;align-items:center;gap:4px;padding:6px;border-radius:999px;background:rgba(13,19,34,.62);border:1px solid var(--line);backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%);box-shadow:0 12px 40px -12px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.05)}
+.pn a,.pn button{position:relative;z-index:1;display:inline-flex;align-items:center;gap:7px;font:700 13px Cairo,Inter,sans-serif;color:var(--mut);padding:9px 16px;border-radius:999px;border:0;background:none;cursor:pointer;text-decoration:none;transition:color .25s var(--ease);white-space:nowrap}
+.pn a:hover,.pn button:hover{color:#fff}.pn a.on{color:#fff}
+.pn .ind{position:absolute;z-index:0;top:6px;bottom:6px;left:0;width:0;border-radius:999px;background:linear-gradient(135deg,var(--pri),var(--pri-d));box-shadow:0 6px 22px -6px var(--pri);transition:transform .45s var(--ease),width .45s var(--ease);will-change:transform}
+.pn .sep{width:1px;height:20px;background:var(--line2);margin:0 4px}
+.pn .lg2{padding:0 10px 0 6px;font:800 12px Inter;letter-spacing:.14em;color:#e2e8f0;direction:ltr;display:flex;align-items:center;gap:8px}
+.pn .lg2 b{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,var(--pri),var(--pri-d));font-size:13px}
+.pn .st{gap:8px;padding:9px 12px;font-size:12px;cursor:default}.pn .st:hover{color:var(--mut)}
+.pn .ic{width:36px;height:36px;padding:0;justify-content:center}
+.pn svg{width:16px;height:16px;flex:none}
+body.fx-off #fx{color:var(--mut)}#fx[aria-pressed=true]{color:#fff}
+
+/* hero: two columns */
+.hero{display:grid;grid-template-columns:1.1fr .9fr;gap:36px;align-items:center;text-align:start;padding:120px 0 30px;min-height:calc(100vh - 20px)}
+.hero p{margin:16px 0 26px;max-width:560px}
+.hero .eyebrow{border-color:rgba(59,130,246,.35);background:rgba(59,130,246,.08);color:#93b4ff}
+h1{font-size:clamp(34px,5.4vw,64px);line-height:1.2;background:none;-webkit-text-fill-color:#fff;color:#fff;animation:none}
+h1 em{font-style:normal;background:linear-gradient(100deg,#60a5fa,#2563eb 60%,#7aa7ff);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.sub{display:flex;align-items:center;gap:10px;margin-top:14px;font:700 clamp(15px,2.2vw,20px) Cairo;color:#cbd5e1;min-height:32px}
+.sub i{color:var(--pri);font-style:normal}.sub .caret{width:2px;height:1.2em;background:var(--pri);animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.cta{background:linear-gradient(135deg,#3b82f6,#2563eb);border-radius:14px;font-size:16px;padding:15px 30px;box-shadow:0 14px 36px -10px rgba(37,99,235,.85)}
+.cta:hover{box-shadow:0 20px 46px -10px rgba(59,130,246,.95)}
+.btn{border-radius:14px;background:rgba(255,255,255,.03)}
+.btn:hover:not(:disabled){border-color:var(--hl);background:rgba(59,130,246,.12)}
+.arr{display:inline-block;transition:transform .3s var(--ease);margin-inline-start:8px}
+.cta:hover .arr,.btn:hover .arr{transform:translateX(-5px)}
+.socs{display:flex;gap:10px;margin-top:26px}
+.socs a{width:42px;height:42px;display:grid;place-items:center;border-radius:12px;border:1px solid var(--line);background:rgba(17,24,39,.6);color:var(--mut);transition:transform .3s var(--ease),border-color .3s,color .3s,box-shadow .3s}
+.socs a:hover{transform:translateY(-4px);color:#fff;border-color:var(--hl);box-shadow:0 10px 26px -10px var(--pri)}
+.socs svg{width:18px;height:18px}
+.hero-l{min-width:0}
+
+/* 3D ID card on a lanyard */
+.lan{position:relative;height:min(560px,70vh);display:flex;justify-content:center;perspective:1100px;direction:ltr}
+.strap{position:absolute;top:-130px;left:50%;width:30px;height:230px;margin-left:-15px;background:repeating-linear-gradient(135deg,#1d4ed8 0 8px,#2563eb 8px 16px);border-radius:0 0 6px 6px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12);transform-origin:top center;z-index:2}
+.swing{position:absolute;top:92px;left:50%;width:min(300px,78vw);margin-left:calc(min(300px,78vw)/-2);transform-origin:50% -80px;animation:sway 6.5s ease-in-out infinite alternate;z-index:3;will-change:transform}
+@keyframes sway{from{transform:rotate(-2.2deg)}to{transform:rotate(2.2deg)}}
+.clip{position:absolute;top:-34px;left:50%;width:46px;height:34px;margin-left:-23px;border-radius:8px 8px 4px 4px;background:linear-gradient(180deg,#e2e8f0,#94a3b8);box-shadow:0 4px 14px rgba(0,0,0,.5);z-index:2}
+.clip:after{content:"";position:absolute;left:50%;bottom:-8px;width:16px;height:16px;margin-left:-8px;border-radius:50%;border:3px solid #cbd5e1;background:#0d1322}
+.idc{position:relative;transform-style:preserve-3d;transform:rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform .12s linear;border-radius:22px;padding:22px 22px 20px;background:linear-gradient(160deg,#16213b,#0f1729 55%,#131c33);border:1px solid rgba(255,255,255,.1);box-shadow:0 40px 80px -30px rgba(0,0,0,.85),0 0 0 1px rgba(59,130,246,.12),0 0 60px -20px rgba(37,99,235,.55);overflow:hidden;direction:rtl;will-change:transform}
+.idc:before{content:"";position:absolute;inset:0;background:radial-gradient(260px 260px at var(--mx,50%) var(--my,0%),rgba(255,255,255,.2),transparent 60%);mix-blend-mode:soft-light;pointer-events:none;opacity:var(--sh,.5);transition:opacity .3s}
+.idc:after{content:"";position:absolute;inset:0;border-radius:22px;background:linear-gradient(115deg,transparent 35%,rgba(120,170,255,.14) 50%,transparent 65%);transform:translateX(calc((var(--ry,0deg))*6));pointer-events:none}
+.idc .hd{display:flex;justify-content:space-between;align-items:center;font:800 10px Inter;letter-spacing:.22em;color:#7f93b5;direction:ltr;transform:translateZ(18px)}
+.idc .hd b{color:var(--pri2)}
+.idc .ring{position:relative;width:128px;height:128px;margin:16px auto 12px;transform:translateZ(46px)}
+.idc .ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.idc .ring circle{fill:none;stroke-width:9}.idc .ring .bg{stroke:rgba(255,255,255,.08)}
+.idc .ring .fg{stroke:url(#idg);stroke-linecap:round;stroke-dasharray:326.7;stroke-dashoffset:326.7;transition:stroke-dashoffset 1.8s var(--ease)}
+.idc .ring .mid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font:800 34px Inter;direction:ltr}
+.idc .ring small{font:600 9px Inter;letter-spacing:.16em;color:var(--mut)}
+.idc h3{font:800 17px Cairo;text-align:center;transform:translateZ(30px);line-height:1.4;word-break:break-word}
+.idc .sb{text-align:center;color:var(--mut);font-size:12px;margin-top:2px;transform:translateZ(22px)}
+.idc .rows{margin-top:14px;display:grid;gap:7px;transform:translateZ(24px)}
+.idc .rows div{display:flex;justify-content:space-between;gap:10px;font-size:12px;padding:8px 11px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.05)}
+.idc .rows span:first-child{color:var(--mut);font-weight:600}.idc .rows span:last-child{direction:ltr;font-weight:700;text-align:left;max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.idc .bc{margin-top:14px;height:30px;border-radius:6px;opacity:.55;background:repeating-linear-gradient(90deg,#cbd5e1 0 2px,transparent 2px 5px,#cbd5e1 5px 6px,transparent 6px 10px,#cbd5e1 10px 13px,transparent 13px 15px);transform:translateZ(10px)}
+.idc .pill2{display:inline-block;font-size:10px;font-weight:800;padding:3px 10px;border-radius:99px;background:rgba(59,130,246,.15);color:#93b4ff;margin:0 auto;letter-spacing:.08em}
+
+/* glass cards + hover */
+.g,.cd,.kp,.ev,.rk{transition:transform .35s var(--ease),border-color .3s,box-shadow .35s,background .3s}
+.g{background:rgba(17,24,39,.7);border-color:var(--line)}
+.g:hover,.cd:hover{border-color:var(--hl);box-shadow:0 18px 50px -24px rgba(37,99,235,.55)}
+.cd:hover{transform:translateY(-5px)}
+.chip:hover,.kp:hover{border-color:var(--hl)}
+.btn:active,.cta:active,.socs a:active{transform:scale(.97)}
+
+/* stagger-in */
+.stg{opacity:0;transform:translateY(18px)}
+.stg.go{animation:stgIn .7s var(--ease) forwards;animation-delay:calc(var(--d,0)*65ms)}
+@keyframes stgIn{to{opacity:1;transform:none}}
+body.loading .hero .rise{opacity:0!important;transform:translateY(24px)!important}
+.hero-r{opacity:0;transform:translateY(30px) scale(.97);transition:opacity 1s var(--ease) .25s,transform 1s var(--ease) .25s}
+body:not(.loading) .hero-r{opacity:1;transform:none}
+
+/* tabs */
+.tabs{position:relative;display:inline-flex;gap:2px;padding:4px;border-radius:999px;background:rgba(17,24,39,.7);border:1px solid var(--line);margin:0 0 14px}
+.tabs button{position:relative;z-index:1;font:700 12px Cairo;color:var(--mut);padding:7px 16px;border:0;background:none;border-radius:999px;cursor:pointer;transition:color .25s}
+.tabs button.on{color:#fff}.tabs .ind{position:absolute;z-index:0;top:4px;bottom:4px;left:0;width:0;border-radius:999px;background:linear-gradient(135deg,var(--pri),var(--pri-d));transition:transform .4s var(--ease),width .4s var(--ease);will-change:transform}
+[data-hide="1"]{display:none!important}
+
+@media(max-width:900px){.lan{overflow:hidden;margin-top:34px}.strap{top:-110px}.swing{top:22px}.hero{grid-template-columns:1fr;padding-top:104px;min-height:0;text-align:center}.hero p,.sub,.socs{margin-inline:auto;justify-content:center}.hero p{margin-inline:auto}.lan{height:520px;margin-top:10px}}
+@media(max-width:640px){.pn a span.t{display:none}.pn a{padding:9px 12px}.pn .lg2 span,.pn .st span#st{display:none}.pn .sep.h{display:none}}
+@media(prefers-reduced-motion:reduce){#pre{transition:none}.swing{animation:none}.stg{opacity:1;transform:none}.stg.go{animation:none}.hero-r{opacity:1;transform:none;transition:none}.sub .caret{animation:none}#stars{display:none}}
+#sec,#libs,#res,#resw,#hero{scroll-margin-top:92px}.lan{touch-action:pan-y}.swing.p{animation-play-state:paused}
+.advw{margin-bottom:10px}
+</style>
+</head>
+<body>
+<div id="pre" role="status" aria-live="polite"><div class="box"><div class="lg">LAPTOP LONGEVITY MASTER</div><div class="num"><span id="pn">0</span><small>%</small></div><div class="bar"><i id="pb"></i></div><div class="lbl" id="pl">INITIALIZING</div></div></div>
+<canvas id="stars" aria-hidden="true"></canvas>
+<div class="aurora"><i></i><i></i></div>
+<nav aria-label="التنقل الرئيسي"><div class="pn" id="pn2">
+  <span class="lg2"><b>L</b><span>LLM</span></span><span class="sep h"></span>
+  <i class="ind" id="nind"></i>
+  <a href="#home" data-s="home" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span class="t">الرئيسية</span></a>
+  <a href="#resw" data-s="resw"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span class="t">نتيجة الجهاز</span></a>
+  <a href="#sec" data-s="sec"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><span class="t">الأمان</span></a>
+  <a href="#libs" data-s="libs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span class="t">المكتبات</span></a>
+  <span class="sep"></span>
+  <span class="st pill" role="status" aria-live="polite" style="background:none;border:0"><span class="dot" id="dot"></span><span id="st">جارٍ البحث عن الـ Agent…</span></span>
+  <button class="ic" id="fx" aria-pressed="true" title="تشغيل/إيقاف المؤثرات" aria-label="المؤثرات"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 16l.7 1.8L21.5 18.5l-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7z"/></svg></button>
+</div></nav>
+<main id="home">
+<section class="hero" id="hero">
+ <div class="hero-l">
+  <span class="eyebrow rise" style="--i:0">● تحليل هندسي مبني على بيانات جهازك الفعلية</span>
+  <h1 class="rise" style="--i:1">اعرف <em>عمر لابتوبك</em> الحقيقي</h1>
+  <div class="sub rise" style="--i:2"><i>›</i><span id="typed"></span><span class="caret"></span></div>
+  <p class="rise" style="--i:3">الـ Agent بيقرا بيانات الجهاز اللي شغّال عليه فعلًا (ويندوز، لينكس أو ماك): البطارية، حالة القرص (SMART)، المعالج، الرامات، الكارت، الـ BIOS. بيحلّلها بنماذج هندسية ومحاكاة Monte-Carlo، ويوضّح لك أي رقم مقاس فعلًا وأي رقم تقدير.</p>
+  <div class="rise" style="--i:4"><button class="cta" id="scan">⚡ افحص جهازي الآن<span class="arr">←</span></button> <button class="btn" id="bscan" style="margin-inline-start:10px;display:none">🌐 فحص سريع من المتصفح</button> <button class="btn" id="demo" style="margin-inline-start:10px">🧪 تحليل تجريبي (بيانات عينة)<span class="arr">←</span></button><div id="phase" aria-live="polite"></div><div id="banner"></div>
+  <button class="link" id="tg">إعدادات متقدمة / رفع ملفات يدويًا ▾</button></div>
+  <div class="socs rise" style="--i:5">
+   <a href="/guide" title="دليل المشروع" aria-label="دليل المشروع"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2z"/><path d="M8 7h6M8 11h6"/></svg></a>
+   <a href="/download/agent.zip" title="تنزيل الـ Agent" aria-label="تنزيل الـ Agent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg></a>
+   <a href="#sec" title="فحص الأمان" aria-label="فحص الأمان"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg></a>
+   <a href="/docs" title="توثيق الـ API" aria-label="توثيق الـ API"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 9l-4 3 4 3M16 9l4 3-4 3M14 5l-4 14"/></svg></a>
+  </div>
+ </div>
+ <div class="hero-r"><div class="lan" id="lan">
+  <div class="strap"></div>
+  <div class="swing" id="swing"><div class="clip"></div>
+   <div class="idc" id="idc">
+    <div class="hd"><span>DEVICE ID</span><b id="idn">№ ———</b></div>
+    <div class="ring"><svg viewBox="0 0 120 120"><defs><linearGradient id="idg" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#60a5fa"/><stop offset="1" stop-color="#2563eb"/></linearGradient></defs><circle class="bg" cx="60" cy="60" r="52"/><circle class="fg" id="idarc" cx="60" cy="60" r="52"/></svg><div class="mid"><b id="ids">—</b><small>LONGEVITY</small></div></div>
+    <h3 id="idm">جهازك</h3><div class="sb" id="idc2">اضغط «افحص جهازي الآن»</div>
+    <div style="text-align:center;margin-top:10px"><span class="pill2" id="idst">READY TO SCAN</span></div>
+    <div class="rows"><div><span>المعالج</span><span id="id1">—</span></div><div><span>الرامات</span><span id="id2">—</span></div><div><span>التخزين</span><span id="id3">—</span></div><div><span>البطارية</span><span id="id4">—</span></div></div>
+    <div class="bc"></div>
+   </div></div>
+ </div></div>
+</section>
+<section class="advw" style="max-width:920px;margin:0 auto">
+  <div id="adv" class="g">
+    <div class="grid g2" style="margin-bottom:14px">
+      <label class="drop" id="dz-battery"><input type="file" hidden accept=".html,.htm"><i>🔋</i><b>battery-report.html</b><span data-t>اسحب الملف أو اضغط</span></label>
+      <label class="drop" id="dz-dxdiag"><input type="file" hidden accept=".txt"><i>🖥️</i><b>dxdiag.txt</b><span data-t>اسحب الملف أو اضغط</span></label>
+    </div>
+    <div class="grid g4" id="form">
+      <label class="f">عمر الجهاز (سنين)<input name="age_years" type="number" step="0.1" min="0" placeholder="من BIOS تلقائيًا"></label>
+      <label class="f">ساعات التشغيل يوميًا<input name="hours" type="number" step="0.5" min="1" max="24" placeholder="6"></label>
+      <label class="f">عادة الشحن<select name="habit"><option value="normal">عادي</option><option value="always_plugged">متوصل دايمًا</option><option value="careful">بحافظ عليه (20-80%)</option></select></label>
+      <label class="f">الغبار/التهوية<select name="dust"><option value="normal">عادي</option><option value="low">نضيف</option><option value="high">كتير غبار</option></select></label>
+      <label class="f">نوع التخزين (للرفع اليدوي)<select name="storage"><option value="ssd">SSD</option><option value="nvme">NVMe</option><option value="hdd">HDD</option></select></label>
+      <label class="f">المساحة الفاضية %<input name="free" type="number" min="0" max="100" placeholder="تلقائي"></label>
+      <label class="f">TBW المصنّع (TB)<input name="tbw" type="number" min="0" placeholder="من مواصفات الـ SSD"></label>
+      <label class="f">إجمالي الكتابة (TB)<input name="written" type="number" step="0.1" min="0" placeholder="Total Host Writes"></label>
+      <label class="f">دورات البطارية<input name="cycles" type="number" min="0" placeholder="لو مش في التقرير"></label>
+      <label class="f">عمر المعجون (سنين)<input name="paste_age_years" type="number" step="0.1" min="0" placeholder="لو اتغيّر"></label>
+      <label class="f" style="grid-column:span 2;flex-direction:row;align-items:center;gap:10px;justify-content:flex-end"><input type="checkbox" name="use_local" value="1" style="width:18px;height:18px">استخدم قياسات الجهاز مع الملفات المرفوعة</label>
+    </div>
+    <div style="text-align:center;margin-top:16px"><button class="btn pri" id="manual">تحليل الملفات المرفوعة ▸</button></div>
+  </div>
+  <div id="err" role="alert" style="color:var(--crit);font-size:14px;margin-top:14px;line-height:1.8"></div>
+  <div class="stack rise" style="--i:4"><span class="chip">Python</span><span class="chip">NumPy</span><span class="chip">Pandas</span><span class="chip">Matplotlib</span><span class="chip">FastAPI</span><span class="chip">Chart.js</span></div>
+</section>
+
+<span id="resw"></span>
+<div id="res">
+  <div id="resban"></div>
+  <section class="top">
+    <div class="g rise" style="display:flex;flex-direction:column;justify-content:center">
+      <div class="gauge">
+        <svg viewBox="0 0 120 120" width="200" height="200" aria-hidden="true"><defs><linearGradient id="gg" x1="0" x2="1" y1="0" y2="1"><stop offset="0" style="stop-color:var(--g1,#60a5fa)"/><stop offset="1" style="stop-color:var(--g2,#3b82f6)"/></linearGradient></defs>
+        <circle class="ticks" cx="60" cy="60" r="58" fill="none" stroke="#ffffff22" stroke-width="1" stroke-dasharray="1 5"/>
+        <circle cx="60" cy="60" r="50" fill="none" stroke="#ffffff12" stroke-width="8"/>
+        <circle id="arc" cx="60" cy="60" r="50" fill="none" stroke="url(#gg)" stroke-width="8" stroke-linecap="round" stroke-dasharray="314.16" stroke-dashoffset="314.16" transform="rotate(-90 60 60)" style="transition:stroke-dashoffset 2s cubic-bezier(.22,.8,.2,1)"/></svg>
+        <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><b id="sc" style="font:800 46px Inter,sans-serif">0</b><small style="color:var(--mut)">Longevity Score</small></div>
+      </div>
+    </div>
+    <div class="g rise" style="--i:1">
+      <div class="grid g2" style="grid-template-columns:repeat(4,1fr)">
+        <div class="kp"><small>العمر المتبقي</small><b id="rem">—</b></div>
+        <div class="kp"><small>صالح حتى</small><b id="until">—</b></div>
+        <div class="kp"><small>نسبة الثقة</small><b id="conf">—</b></div>
+        <div class="kp"><small>عمر الجهاز</small><b id="age" style="font-size:20px">—</b></div>
+      </div>
+      <div id="dev" style="color:var(--mut);font-size:13px;margin-top:14px;direction:ltr;text-align:right"></div>
+      <div id="notes" style="color:var(--warn);font-size:13px;margin-top:8px;line-height:1.9"></div>
+    </div>
+  </section>
+  <h2 class="rise">مكوّنات الجهاز</h2><div id="cards" class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))"></div>
+  <h2 class="rise" id="devh">بطاقة الجهاز <small style="color:var(--mut);font-weight:500;font-size:12px">اللي اتقرا فعلًا من الجهاز</small></h2><div class="g rise" id="devcard"></div>
+  <h2 class="rise" id="histH">تاريخ الفحوصات <small style="color:var(--mut);font-weight:500;font-size:12px">اتجاهات مقاسة من جهازك</small></h2>
+  <div class="g rise" id="historyBox"><div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap"><p id="historyMeta" style="color:var(--mut);font-size:13px;margin:0">لا توجد قياسات محفوظة بعد.</p><button class="btn" id="clearHistory" type="button">مسح سجل هذا الجهاز</button></div><div style="height:280px;margin-top:12px"><canvas id="historyChart"></canvas></div></div>
+  <h2 class="rise">مسار التدهور مقابل حد الاستبدال</h2><div class="g rise" style="height:350px"><canvas id="chart"></canvas></div>
+  <h2 class="rise">توقّع الأعطال</h2><div class="g rise" id="risks"></div>
+
+  <h2 class="rise">محاكاة Monte-Carlo <small style="color:var(--mut);font-weight:500;font-size:12px">NumPy · 5,000 محاكاة</small></h2>
+  <div class="g rise">
+    <div class="mcgrid">
+      <div class="kp"><small>تشاؤمي P10</small><b id="p10" style="color:var(--crit)">—</b></div>
+      <div class="kp"><small>الأرجح P50</small><b id="p50" style="color:var(--pri2)">—</b></div>
+      <div class="kp"><small>متفائل P90</small><b id="p90" style="color:var(--ok)">—</b></div>
+      <div class="kp"><small>احتمال عطل خلال 24 شهر</small><b id="pr24">—</b></div>
+    </div>
+    <div style="height:260px"><canvas id="mcChart"></canvas></div>
+  </div>
+
+  <h2 class="rise">معمل البيانات <small style="color:var(--mut);font-weight:500;font-size:12px">Pandas · Matplotlib</small></h2>
+  <div class="g rise" id="lab">
+    <p style="color:var(--mut);font-size:14px;line-height:2">يولّد السيرفر باستخدام Python جداول Pandas (DataFrames) وأربعة رسوم Matplotlib لنتيجة فحصك، ويمكنك تحميل التقرير كاملًا (CSV + PNG) في ملف ZIP.</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px"><button class="btn pri" id="labBtn">🐍 توليد تقرير Python</button><button class="btn" id="zipBtn">⬇ تحميل ZIP</button></div>
+    <div id="labOut"></div>
+  </div>
+
+  <h2 class="rise">مصدر كل رقم <small style="color:var(--mut);font-weight:500;font-size:12px">مقاس فعلي أم تقدير</small></h2><div class="g rise" id="ev"></div>
+  <h2 class="rise">خطة إطالة العمر <small id="prog" style="color:var(--mut);font-weight:500;font-size:13px"></small></h2>
+  <div class="bar rise" style="--k:var(--pri);margin-bottom:14px"><i id="pbar" style="background:linear-gradient(90deg,var(--pri),var(--pri2))"></i></div>
+  <div id="acts" class="grid g2"></div>
+</div>
+<section class="rise" id="sec" style="margin-top:34px">
+  <h2>🛡️ فحص الأمان <small style="color:var(--mut);font-weight:500;font-size:12px">ملفات مشبوهة · تشغيل تلقائي · عمليات · حماية الجهاز</small></h2>
+  <div class="g">
+    <p style="color:var(--mut);font-size:13px;line-height:1.9">بيفحص ملفات جهازك محليًا (من غير ما يرفع أي ملف): ملفات متنكّرة (صورة وهي برنامج)، سكربتات خبيثة، برامج بتشتغل تلقائيًا، عمليات مشبوهة، وحالة Defender، ويتكامل مع ClamAV لو منصّب. <b>ده فحص ذكي مش بديل لمضاد فيروسات كامل.</b></p>
+    <div style="display:flex;flex-wrap:wrap;gap:10px;margin:14px 0;align-items:center">
+      <button class="btn" id="svq">⚡ فحص سريع</button>
+      <button class="btn" id="svf">🔎 فحص شامل (أبطأ)</button>
+      <input id="svp" placeholder="مسار مجلد/ملف محدد، مثال: D:\Downloads" style="flex:1;min-width:220px;direction:ltr;padding:10px 12px;border-radius:12px;border:1px solid var(--line2);background:var(--surf);color:var(--tx);font:inherit;font-size:13px">
+      <button class="btn" id="svc">فحص المسار</button>
+      <button class="btn" id="svx" style="display:none">⏹ إيقاف</button>
+    </div>
+    <label style="font-size:12px;color:var(--mut)"><input type="checkbox" id="svd"> اطلب من Microsoft Defender يفحص كمان (ويندوز، أبطأ)</label>
+    <div id="svst" aria-live="polite"></div><div id="svres"></div>
+  </div>
+</section>
+<section class="rise" id="libs" style="margin-top:34px">
+  <h2>المكتبات المستخدمة في العملي</h2>
+  <div class="g" style="line-height:2.1;font-size:14px">
+    <p><b>Python + FastAPI</b> — <code>app.py</code>: السيرفر والـ API وقراءة ملفات التشخيص ومحرك العمر الافتراضي (<code>/api/analyze</code>، <code>/api/scan</code>).</p>
+    <p><b>NumPy</b> — <code>app.py</code> (ضرب مصفوفات موزون <code>w_vec @ scores</code> وحساب المنحنى بالـ broadcasting) + <code>analytics.py — monte_carlo / mc_summary</code> (محاكاة 5,000 مرة: <code>default_rng</code>، <code>lognormal</code>، <code>percentile</code>، <code>histogram</code>) + <code>analysis.py</code> (إحصائيات وميل البطارية <code>np.polyfit</code>).</p>
+    <p><b>Pandas</b> — <code>analytics.py — frames()</code> (DataFrames للمكوّنات والأعطال والأدلة والمنحنى، <code>describe()</code>، <code>diff()</code>، <code>sort_values()</code>، <code>to_csv()</code>) + <code>analysis.py — demo_analysis()</code> (تحميل <code>data/sample_history.csv</code> بـ <code>pd.read_csv</code> و<code>groupby(status)</code>).</p>
+    <p><b>Matplotlib</b> — <code>analytics.py</code> (4 رسوم: التدهور، صحة المكوّنات، Monte-Carlo مع CDF، نوافذ الأعطال) + <code>analysis.py</code> (رسمتا التحليل التجريبي)، كلها PNG بـ base64 بنفس ألوان المشروع.</p>
+    <p style="color:var(--mut);font-size:13px">الفرق بين الملفين: <code>analytics.py</code> هو وحدة التقارير لجهاز حقيقي تم فحصه، و<code>analysis.py</code> هو وحدة التحليل التجريبي من ملف CSV جاهز — من غير أي رفع ملفات.</p>
+  </div>
+</section>
+
+<footer>التوقعات نماذج إحصائية مبنية على بيانات جهازك، وليست ضمانًا لموعد عطل بعينه. كل ما زادت البيانات المقاسة زادت الثقة.<br>القراءة بتتم على جهازك فقط، ولا يتم رفع أي بيانات لأي خدمة خارجية. · <a href="/guide" style="color:var(--pri2)">دليل المشروع</a><br><strong style="color:var(--pri2)">تم تحت إشراف وتطوير unlim1ted team — تحت إشراف Mostafa Apo Soliman</strong></footer>
+</main>
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+let API='',MODE='none',AGENT=null;
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const COL={ok:'#34d399',warn:'#f5b942',crit:'#f87171'},LB={ok:'ممتاز',warn:'تحذير',crit:'حرج'};
+const IC={cpu:'🧠',gpu:'🎮',ram:'💾',battery:'🔋',ssd:'🗄️',thermal:'🌡️'};
+const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+/* ── Scroll reveal: IntersectionObserver (works for elements inside hidden containers too) ── */
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('show');io.unobserve(e.target)}}),{threshold:.08,rootMargin:'0px 0px -40px 0px'});
+const watch=(root=document)=>root.querySelectorAll('.rise:not(.show)').forEach(e=>io.observe(e));
+watch();
+
+/* ── Find the backend: same-origin first, then the local agent on 127.0.0.1:8000-8009 ── */
+const OSN={windows:'Windows',linux:'Linux',macos:'macOS',darwin:'macOS'};
+const probe=async(base,ms=900)=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);
+  try{const r=await fetch(base+'/api/health',{signal:c.signal});if(!r.ok)return null;const j=await r.json();return j&&j.ok?{base,...j}:null}catch(e){return null}finally{clearTimeout(t)}};
+const banner=(el,html,cls='info')=>{el.innerHTML=html?`<div class="ban ${cls}">${html}</div>`:''};
+const ready=(async()=>{
+  let f=location.protocol.startsWith('http')?await probe(''):null;
+  if(!f||f.mode!=='local'){
+    const rs=(await Promise.all(Array.from({length:10},(_,i)=>probe('http://127.0.0.1:'+(8000+i))))).filter(x=>x&&x.mode==='local');
+    if(rs.length)f=rs[0]}
+  if(f&&f.mode==='local'){API=f.base;MODE='local';AGENT=f;$('#dot').classList.add('on');
+    $('#st').textContent='Agent متصل · '+(OSN[f.os.toLowerCase()]||f.os)+(f.admin?' · Admin':'');
+    if(!f.admin&&f.os==='Windows')banner($('#banner'),'السيرفر شغّال <b>بدون صلاحيات Administrator</b>، فقراءات SMART وWear للقرص ممكن تطلع غير متاحة. أقفل السيرفر وشغّله من <code>start.bat</code> ووافق على نافذة UAC.','warn')}
+  else if(f&&f.mode==='cloud'){API=f.base;MODE='cloud';$('#st').textContent='نسخة سحابية · فحص سريع فقط';
+    $('#scan').style.display='none';$('#bscan').style.display='';
+    banner($('#banner'),'السيرفر السحابي <b>مبيقدرش يقرا جهازك</b>. الفحص السريع بيقرا من المتصفح عدد الأنوية والكارت وجزء من الرامات. للقراءة الكاملة (بطارية، قرص، BIOS) <a href="/download/agent.zip">نزّل الـ Agent</a> وشغّل <code>start.bat</code>.')}
+  else{$('#st').textContent='Agent غير متصل';
+    banner($('#banner'),location.protocol==='file:'?'الصفحة مفتوحة كملف مباشر. شغّل <code>start.bat</code> (ويندوز) أو <code>./start.sh</code> (لينكس/ماك)، وهيفتح لك الموقع تلقائيًا.':'الـ Agent مش شغّال. شغّل <code>start.bat</code> (ويندوز) أو <code>./start.sh</code> (لينكس/ماك) أو <code>python app.py</code> وسيبه مفتوح.','warn')}
+})();
+$('#tg').onclick=()=>$('#adv').classList.toggle('open');
+
+/* ── File drop zones ── */
+const files={battery:null,dxdiag:null};
+['battery','dxdiag'].forEach(k=>{const z=$('#dz-'+k),i=z.querySelector('input');
+ const set=f=>{if(!f)return;files[k]=f;z.classList.add('has');z.querySelector('[data-t]').textContent='✔ '+f.name};
+ i.onchange=()=>set(i.files[0]);
+ ['dragenter','dragover'].forEach(e=>z.addEventListener(e,v=>{v.preventDefault();z.classList.add('over')}));
+ ['dragleave','drop'].forEach(e=>z.addEventListener(e,v=>{v.preventDefault();z.classList.remove('over')}));
+ z.addEventListener('drop',v=>set(v.dataTransfer.files[0]))});
+
+/* ── Run analysis ── */
+let last=null,chart,mcChart,historyChart,phaseT;
+const PHASES=['قراءة المعالج والرامات…','فحص حالة القرص (SMART)…','توليد تقرير البطارية…','تشغيل نموذج التحليل…','محاكاة Monte-Carlo…'];
+function phases(on){clearInterval(phaseT);const el=$('#phase');if(!on){el.textContent='';return}let i=0;el.textContent=PHASES[0];phaseT=setInterval(()=>{i=Math.min(i+1,PHASES.length-1);el.textContent=PHASES[i]},2600)}
+async function run(path,withFiles,btn,label){
+  $('#err').textContent='';await ready;
+  if(MODE==='none'||(MODE==='cloud'&&path==='/api/scan')){$('#err').textContent='الفحص الحقيقي محتاج الـ Agent المحلي: شغّل start.bat (ويندوز) أو ./start.sh (لينكس/ماك).';return}
+  const fd=new FormData();
+  $$('#form [name]').forEach(e=>{if(e.type==='checkbox'){if(e.checked)fd.append(e.name,'1')}else fd.append(e.name,e.value)});
+  if(withFiles){if(files.battery)fd.append('battery',files.battery);if(files.dxdiag)fd.append('dxdiag',files.dxdiag)}
+  btn.disabled=true;btn.innerHTML=label+'<span class="sp"></span>';phases(true);
+  try{let r;try{r=await fetch(API+path,{method:'POST',body:fd})}catch(_){throw new Error('السيرفر مش شغّال. شغّل start.bat وسيبه مفتوح.')}
+    if(!r.ok)throw new Error('خطأ من السيرفر ('+r.status+')');render(await r.json())}
+  catch(e){$('#err').textContent='تعذّر التحليل: '+e.message}
+  phases(false);btn.disabled=false;btn.innerHTML=btn.dataset.l}
+['scan','manual'].forEach(id=>{const b=$('#'+id);b.dataset.l=b.innerHTML});
+$('#scan').onclick=()=>run('/api/scan',false,$('#scan'),'جارٍ قراءة بيانات الجهاز ');
+$('#manual').onclick=()=>run('/api/analyze',true,$('#manual'),'جارٍ التحليل ');
+$('#demo').onclick=async()=>{const b=$('#demo');$('#err').textContent='';await ready;b.disabled=true;const o=b.innerHTML;b.innerHTML='جارٍ تحميل التحليل التجريبي<span class="sp"></span>';
+  try{const r=await fetch(API+'/api/demo-analysis');if(!r.ok)throw 0;render(await r.json())}
+  catch(e){$('#err').textContent='تعذّر التحليل التجريبي: تأكد إن السيرفر شغّال.'}
+  b.disabled=false;b.innerHTML=o};
+
+$('#bscan').onclick=async()=>{const b=$('#bscan');$('#err').textContent='';await ready;b.disabled=true;const o=b.innerHTML;b.innerHTML='جارٍ القراءة<span class="sp"></span>';
+  try{const n=navigator;let gpu='',model='',plat=n.platform||'',bp=null,pl=false;
+    try{const c=document.createElement('canvas'),g=c.getContext('webgl')||c.getContext('experimental-webgl'),e=g&&g.getExtension('WEBGL_debug_renderer_info');gpu=e?g.getParameter(e.UNMASKED_RENDERER_WEBGL):''}catch(_){}
+    try{if(n.userAgentData){const h=await n.userAgentData.getHighEntropyValues(['model','platform','platformVersion']);model=h.model||'';plat=(h.platform||plat)+(h.platformVersion?' '+h.platformVersion:'')}}catch(_){}
+    try{if(n.getBattery){const bt=await n.getBattery();bp=Math.round(bt.level*100);pl=bt.charging}}catch(_){}
+    const f={};$$('#form [name]').forEach(e=>{if(['age_years','hours','habit','dust'].includes(e.name)&&e.value!=='')f[e.name]=e.type==='number'?+e.value:e.value});
+    const r=await fetch(API+'/api/browser-scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cores:n.hardwareConcurrency,memory_gb:n.deviceMemory,gpu,model,platform:plat,battery_percent:bp,plugged:pl,...f})});
+    if(!r.ok)throw 0;render(await r.json())}
+  catch(e){$('#err').textContent='تعذّر الفحص السريع من المتصفح.'}
+  b.disabled=false;b.innerHTML=o};
+
+/* ── Security scanner ── */
+const SVL={high:'خطر',medium:'مشبوه',low:'للمراجعة'};let svTimer=null;
+const sv=async(p,o)=>{await ready;if(MODE!=='local'){$('#svst').innerHTML='<div class="ban warn">فحص الأمان بيشتغل بس مع الـ Agent المحلي (start.bat). النسخة السحابية مبتقدرش تقرا ملفات جهازك.</div>';throw 0}return fetch(API+p,o)};
+async function svStart(body){
+  $('#svres').innerHTML='';
+  try{const r=await sv('/api/security/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(r.status===409){$('#svst').innerHTML='<div class="ban warn">في فحص شغّال بالفعل.</div>'}
+    else if(!r.ok){$('#svst').innerHTML='<div class="ban warn">'+esc((await r.json()).detail||'خطأ')+'</div>';return}
+    $('#svx').style.display='';clearInterval(svTimer);svTimer=setInterval(svPoll,900);svPoll()}catch(e){}}
+async function svPoll(){try{const r=await fetch(API+'/api/security/status');const s=await r.json();const p=s.progress||{};
+  if(s.state==='running'){$('#svst').innerHTML=`<div class="pbar"><i></i></div><div style="font-size:12px;color:var(--mut);direction:ltr;text-align:left">${p.files.toLocaleString()} files · ${p.dirs.toLocaleString()} dirs · ${s.found} findings · ${s.elapsed}s<br>${esc(p.current||'')}</div>`;return}
+  clearInterval(svTimer);$('#svx').style.display='none';if(s.state==='idle')return;svShow(await (await fetch(API+'/api/security/result')).json())}catch(e){}}
+function svShow(d){const sm=d.summary||{c:{}},c=sm.counts||{high:0,medium:0,low:0};
+  const v={infected:['crit','⚠️ تم رصد تهديدات محتملة عالية الخطورة'],review:['warn','🟡 في ملفات تحتاج مراجعة'],clean:['ok','✅ مفيش مشبوه ظاهر في اللي اتفحص']}[sm.verdict||'clean'];
+  $('#svst').innerHTML=`<div class="ban ${v[0]==='ok'?'info':'warn'}" style="max-width:none"><b>${v[1]}</b><br>اتفحص ${(sm.files||0).toLocaleString()} ملف في ${sm.seconds}ث${sm.cancelled?' (اتوقّف قبل الاكتمال)':''} · خطر ${c.high} · مشبوه ${c.medium} · للمراجعة ${c.low}<br><span style="color:var(--mut)">المحركات: ${(d.engines||[]).map(esc).join(' · ')}</span></div>`;
+  const notes=(d.notes||[]).map(n=>`<p style="color:var(--mut);font-size:12px;margin-top:10px;line-height:1.9">${esc(n)}</p>`).join('');
+  $('#svres').innerHTML=(d.findings||[]).map((f,i)=>`<div class="fd" data-s="${f.severity}"><span class="sv ${f.severity}">${SVL[f.severity]||f.severity}</span> <b>${esc(f.title||f.name)}</b>
+    <ul>${(f.reasons||[]).map(r=>`<li>${esc(r)}</li>`).join('')}</ul>${f.path?`<div class="pth">${esc(f.path)}</div>`:''}
+    ${f.sha256?`<div class="pth">SHA-256: ${f.sha256} · <a style="color:var(--pri2)" target="_blank" rel="noopener" href="https://www.virustotal.com/gui/file/${f.sha256}">VirusTotal</a></div>`:''}
+    ${(f.category==='file'||f.category==='clamav')&&f.path?`<div style="margin-top:6px"><button data-q="${i}">🔒 عزل (قابل للاسترجاع)</button></div>`:''}</div>`).join('')+notes;
+  $$('#svres [data-q]').forEach(b=>b.onclick=async()=>{const f=d.findings[+b.dataset.q];if(!confirm('هنعزل الملف ده في الحجر (مش بنحذفه، وتقدر ترجّعه):\n'+f.path))return;
+    const r=await fetch(API+'/api/security/quarantine',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:f.path})});
+    b.parentNode.innerHTML=r.ok?'<span style="color:var(--ok)">✔ اتعزل في الحجر</span>':'<span style="color:var(--crit)">'+esc((await r.json()).detail||'فشل')+'</span>'})}
+$('#svq').onclick=()=>svStart({mode:'quick',defender_scan:$('#svd').checked});
+$('#svf').onclick=()=>{if(confirm('الفحص الشامل ممكن ياخد من دقائق لساعة حسب حجم القرص. نكمل؟'))svStart({mode:'full',defender_scan:$('#svd').checked})};
+$('#svc').onclick=()=>{const p=$('#svp').value.trim();if(p)svStart({mode:'custom',path:p,defender_scan:$('#svd').checked})};
+$('#svx').onclick=async()=>{await fetch(API+'/api/security/cancel',{method:'POST'})};
+
+const ease=p=>1-Math.pow(1-p,3);
+function count(el,to,ms=1700,suffix=''){const t0=performance.now();(function s(t){const p=Math.min(1,(t-t0)/ms);el.textContent=Math.round(to*ease(p))+suffix;if(p<1)requestAnimationFrame(s)})(t0)}
+const fmtM=m=>m>=12?(m/12).toFixed(1)+' سنة':Math.round(m)+' شهر';
+
+function render(d){
+  last=d;$('#labOut').innerHTML='';
+  const res=$('#res');res.style.display='block';
+  $$('#res .rise').forEach((e,i)=>{io.unobserve(e);e.classList.remove('show');if(!e.style.getPropertyValue('--i'))e.style.setProperty('--i',0)});
+  /* gauge: colour follows status, arc animates from empty every run */
+  const g=d.status==='ok'?['#60a5fa','#3b82f6']:d.status==='warn'?['#f5b942','#fb923c']:['#f87171','#fb7185'];
+  $('.gauge').style.setProperty('--g1',g[0]);$('.gauge').style.setProperty('--g2',g[1]);
+  const arc=$('#arc');arc.style.transition='none';arc.style.strokeDashoffset=314.16;void arc.getBoundingClientRect();
+  arc.style.transition='';requestAnimationFrame(()=>arc.style.strokeDashoffset=314.16*(1-d.score/100));
+  count($('#sc'),d.score,2000);
+  $('#rem').textContent=fmtM(d.remaining_months);$('#until').textContent=d.useful_until;
+  count($('#conf'),d.confidence,1400,'%');$('#age').textContent=d.age_years+' سنة';$('#dev').textContent=(d.device||'')+(d.measured_pct!=null?(' · مقاس فعلي: '+d.measured_pct+'% من الأرقام'):'');
+  $('#notes').innerHTML=d.notes.map(n=>'• '+esc(n)).join('<br>');
+  $('#cards').innerHTML=d.cards.map((c,i)=>`<div class="cd ${c.status} rise" style="--i:${i}"><div style="display:flex;justify-content:space-between"><span style="font-size:24px">${IC[c.key]||''}</span><span class="bd">${LB[c.status]}</span></div>
+  <div style="color:var(--mut);font-size:13px;margin-top:8px">${esc(c.title)}</div><div style="font-weight:800;direction:ltr;text-align:right;word-break:break-word">${esc(c.value)}</div>
+  <div style="color:var(--mut);font-size:12px;margin-top:4px">${esc(c.note)}</div><div class="bar"><i data-w="${c.score}"></i></div><div style="font-size:12px;margin-top:5px;color:var(--k)">${c.score}/100</div></div>`).join('');
+  $('#risks').innerHTML=d.risks.map(r=>`<div class="rk ${r.sev}"><div><b>${esc(r.name)}</b><div style="color:var(--mut);font-size:12px">${esc(r.why)}</div></div>
+  <div class="bar"><i data-w="${Math.min(100,r.months/60*100)}"></i></div>
+  <div style="text-align:left;direction:ltr"><b style="color:var(--k)">${r.months>=12?(r.months/12).toFixed(1)+' سنة':r.months+' شهر'}</b><div style="color:var(--mut);font-size:12px">${r.from} → ${r.to}</div></div></div>`).join('');
+  $('#ev').innerHTML=d.evidence.map(e=>`<div class="ev" data-r="${e.real?1:0}"><span>${esc(e.k)}${e.src?`<span class="src">· ${esc(e.src)}</span>`:''}</span><span style="direction:ltr;text-align:left">${esc(e.v)}</span><span class="tag ${e.real?'r':'e'}">${e.real?'مقاس':'تقدير'}</span></div>`).join('');
+  resBanner(d);devView(d);loadHistory();
+  mcView(d.mc);draw(d.curve);acts(d.actions);
+  watch(res);
+  /* bars fill when their container scrolls into view */
+  const bo=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.querySelectorAll('i[data-w]').forEach(i=>i.style.width=i.dataset.w+'%');bo.unobserve(e.target)}}),{threshold:.2});
+  $$('#cards .cd,#risks .rk').forEach(el=>bo.observe(el));
+  res.scrollIntoView({behavior:reduce?'auto':'smooth',block:'start'})}
+
+async function loadHistory(){
+  if(MODE!=='local'){$('#histH').style.display='none';$('#historyBox').style.display='none';return}
+  try{const r=await fetch(API+'/api/history/trend');if(!r.ok)throw 0;const d=await r.json(),p=d.points||[],s=d.summary||{};
+    $('#histH').style.display='';$('#historyBox').style.display='';
+    $('#historyMeta').textContent=p.length?`${s.n} فحص محفوظ · من ${s.first} إلى ${s.last}${s.disk_rate_tb_month?` · كتابة ${s.disk_rate_tb_month} TB/شهر`:''}`:'لا توجد قياسات محفوظة بعد.';
+    if(historyChart)historyChart.destroy();if(typeof Chart==='undefined'||!p.length)return;
+    const labels=p.map(x=>x.date),hasBat=p.some(x=>x.battery_pct!=null),hasWear=p.some(x=>x.wear_pct!=null),hasWrite=p.some(x=>x.written_tb!=null),ds=[];
+    if(hasBat)ds.push({label:'صحة البطارية %',data:p.map(x=>x.battery_pct),borderColor:'#60a5fa',tension:.35,spanGaps:true});
+    if(hasWear)ds.push({label:'Wear التخزين %',data:p.map(x=>x.wear_pct),borderColor:'#f5b942',tension:.35,spanGaps:true});
+    if(hasWrite)ds.push({label:'إجمالي الكتابة TB',data:p.map(x=>x.written_tb),borderColor:'#2dd4bf',tension:.35,spanGaps:true});
+    historyChart=new Chart($('#historyChart').getContext('2d'),{type:'line',data:{labels,datasets:ds},options:{maintainAspectRatio:false,interaction:{mode:'index',intersect:false},plugins:{legend:{labels:{color:'#c4cee2',font:{family:'Cairo'},usePointStyle:true,boxWidth:8}},tooltip:TT},scales:{x:{...AX,ticks:{...AX.ticks,maxTicksLimit:10}},y:{...AX,beginAtZero:false}}}})
+  }catch(e){$('#historyMeta').textContent='تعذّر تحميل سجل الفحوصات.'}
+}
+$('#clearHistory').onclick=async()=>{if(!confirm('مسح سجل الفحوصات المحفوظ لهذا الجهاز فقط؟'))return;try{const r=await fetch(API+'/api/history',{method:'DELETE'});if(!r.ok)throw 0;await loadHistory()}catch(e){$('#historyMeta').textContent='تعذّر مسح السجل.'}};
+
+function resBanner(d){const el=$('#resban');
+  if(d.demo)return banner(el,'<b>ده تحليل تجريبي من بيانات عينة</b> (data/sample_history.csv) وليس جهازك. اضغط «افحص جهازي الآن» للقراءة الحقيقية.','warn');
+  if(d.mode==='browser')return banner(el,'<b>فحص سريع من المتصفح:</b> الأرقام هنا مبنية على القليل اللي المتصفح بيكشفه، فالثقة منخفضة. نزّل الـ Agent للقراءة الكاملة.','warn');
+  if(d.mode==='upload')return banner(el,'التحليل مبني على الملفات اللي رفعتها (وعلى الأرقام اللي كتبتها يدويًا).','info');
+  if(d.agent&&d.agent.os==='windows'&&!d.agent.admin)return banner(el,'اتقرا الجهاز <b>بدون Administrator</b>: بعض القراءات (SMART/Wear) غير متاحة. شغّل start.bat لنتيجة أدق.','warn');
+  banner(el,'')}
+function devView(d){const rows=d.device_info||[],h=$('#devh'),c=$('#devcard');
+  if(!rows.length){h.style.display='none';c.style.display='none';return}
+  h.style.display='';c.style.display='';
+  let meta='';if(d.agent)meta+=`<div class="dv"><span>طريقة القراءة</span><span>مباشرة من الجهاز (${esc(OSN[d.agent.os]||d.agent.os)}) · ${d.agent.seconds}ث${d.agent.admin?' · Admin':''}${d.agent.smartctl?' · smartctl':''}</span></div>`;
+  const hi=d.history_info;if(hi&&hi.n)meta+=`<div class="dv"><span>سجل الفحوصات المحلي</span><span>${hi.n} فحص منذ ${esc(hi.first)}${hi.battery_points?' · '+hi.battery_points+' نقطة بطارية':''}${hi.disk_rate_tb_month?' · كتابة '+hi.disk_rate_tb_month+' TB/شهر':''}</span></div>`;
+  c.innerHTML=rows.map(r=>`<div class="dv"><span>${esc(r.k)}</span><span>${esc(r.v)}</span></div>`).join('')+meta}
+
+/* ── Charts (Chart.js) ── */
+const TT={backgroundColor:'#0f1626',borderColor:'rgba(148,163,184,.3)',borderWidth:1,titleColor:'#e8edf6',bodyColor:'#c4cee2',padding:10,cornerRadius:10,titleFont:{family:'Cairo'},bodyFont:{family:'Cairo'}};
+const AX={ticks:{color:'#8b97ad'},grid:{color:'rgba(148,163,184,.1)'},border:{color:'transparent'}};
+function draw(c){if(typeof Chart==='undefined'){console.warn('Chart.js not loaded (offline?)');return}const x=$('#chart').getContext('2d'),g=x.createLinearGradient(0,0,0,330);g.addColorStop(0,'rgba(59,130,246,.35)');g.addColorStop(1,'rgba(59,130,246,0)');
+  const ds=[{label:'Longevity Index',data:c.overall,borderColor:'#3b82f6',backgroundColor:g,fill:true,tension:.35,borderWidth:3,pointRadius:0}];
+  if(c.battery)ds.push({label:'صحة البطارية %',data:c.battery,borderColor:'#60a5fa',tension:.35,borderWidth:2,pointRadius:0});
+  ds.push({label:'عمر التخزين المتبقي %',data:c.ssd,borderColor:'#f5b942',tension:.35,borderWidth:2,pointRadius:0});
+  ds.push({label:'حد الاستبدال',data:c.months.map(()=>c.threshold),borderColor:'#f87171',borderDash:[8,6],borderWidth:2,pointRadius:0});
+  if(chart)chart.destroy();
+  chart=new Chart(x,{type:'line',data:{labels:c.months.map(m=>'+'+m+' ش'),datasets:ds},options:{maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
+   animation:reduce?false:{duration:1800,easing:'easeOutCubic',delay:ctx=>ctx.type==='data'?ctx.datasetIndex*220:0},
+   plugins:{legend:{labels:{color:'#c4cee2',font:{family:'Cairo'},usePointStyle:true,boxWidth:8}},tooltip:TT},
+   scales:{x:{...AX,ticks:{...AX.ticks,maxTicksLimit:11}},y:{...AX,min:0,max:100}}}})}
+function mcView(m){
+  if(!m||m.available===false||m.p10==null){$('#p10').textContent='—';$('#p50').textContent='—';$('#p90').textContent='—';$('#pr24').textContent='—';return}
+  $('#p10').textContent=fmtM(m.p10);$('#p50').textContent=fmtM(m.p50);$('#p90').textContent=fmtM(m.p90);$('#pr24').textContent=m.prob24+'%';
+  const h=m.hist,cols=h.x.map(v=>v<m.p10?'rgba(248,113,113,.85)':v>m.p90?'rgba(52,211,153,.85)':'rgba(59,130,246,.85)');
+  if(typeof Chart==='undefined')return;if(mcChart)mcChart.destroy();
+  mcChart=new Chart($('#mcChart').getContext('2d'),{type:'bar',data:{labels:h.x.map(v=>v.toFixed(1)),datasets:[{label:'عدد المحاكاة',data:h.y,backgroundColor:cols,borderRadius:4,borderSkipped:false}]},
+   options:{maintainAspectRatio:false,animation:reduce?false:{duration:1500,easing:'easeOutQuart'},plugins:{legend:{display:false},tooltip:{...TT,callbacks:{title:i=>i[0].label+' شهر'}}},
+   scales:{x:{...AX,ticks:{...AX.ticks,maxTicksLimit:10},title:{display:true,text:'العمر المتبقي (شهور)',color:'#8b97ad',font:{family:'Cairo'}}},y:{...AX,beginAtZero:true}}}})}
+
+/* ── Action plan ── */
+function acts(list){let done={};try{done=JSON.parse(localStorage.getItem('llm_done')||'{}')}catch(e){}
+  const P={high:'🔴 أولوية عالية',med:'🟠 متوسطة',low:'🟢 منخفضة'};
+  $('#acts').innerHTML=list.map((a,i)=>`<label class="ck rise ${done[a.id]?'done':''}" style="--i:${i%6}"><input type="checkbox" data-id="${esc(a.id)}" ${done[a.id]?'checked':''}><div><b>${esc(a.title)}</b><div style="color:var(--mut);font-size:12px;margin-top:3px">${esc(a.detail)}</div><div style="font-size:12px;margin-top:3px">${P[a.prio]||''}</div></div></label>`).join('');
+  const up=()=>{const a=$$('#acts input'),n=a.filter(i=>i.checked).length;$('#prog').textContent=n+' / '+a.length;$('#pbar').style.width=(n/a.length*100)+'%'};
+  $$('#acts input').forEach(i=>i.onchange=()=>{i.closest('.ck').classList.toggle('done',i.checked);done[i.dataset.id]=i.checked;try{localStorage.setItem('llm_done',JSON.stringify(done))}catch(e){}up()});up()}
+
+/* ── Python data lab: Pandas tables + Matplotlib charts from the server ── */
+const post=(p)=>fetch(API+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(last)});
+const table=(cols,rows)=>`<div class="tw"><table><thead><tr>${cols.map(c=>`<th>${c[1]}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${cols.map(c=>`<td>${c[2]?c[2](r[c[0]]):esc(r[c[0]])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+const stat=s=>`<span class="tag ${s==='ok'?'r':s==='warn'?'e':''}" style="${s==='crit'?'background:rgba(248,113,113,.14);color:var(--crit)':''}">${LB[s]||esc(s)}</span>`;
+function labView(d){
+  const t=d.tables,names={count:'count',mean:'mean',std:'std',min:'min','10%':'P10','50%':'P50 (median)','90%':'P90',max:'max'};
+  const tabs={components:table([['title','المكوّن'],['value','القيمة'],['score','Score'],['status','الحالة',stat],['note','ملاحظة']],t.components),
+   risks:table([['name','العطل المتوقع'],['months','شهور'],['years','سنين'],['from','من'],['to','إلى'],['sev','الخطورة',stat]],t.risks),
+   stats:table([['k','الإحصائية'],['v','القيمة (شهور)']],Object.entries(t.stats).filter(([k])=>names[k]).map(([k,v])=>({k:names[k],v})))};
+  $('#labOut').innerHTML=`<div class="tabs" role="tablist">${[['components','المكوّنات'],['risks','الأعطال المتوقعة'],['stats','إحصاءات المحاكاة']].map((x,i)=>`<button class="tab ${i?'':'on'}" data-t="${x[0]}">${x[1]}</button>`).join('')}</div><div id="tbl" class="ltr" style="direction:rtl">${tabs.components}</div>
+  <p style="color:var(--mut);font-size:12px;margin:10px 0 18px">نسبة الأرقام المقاسة فعليًا: <b style="color:var(--ok)">${d.measured_pct}%</b></p>
+  <div class="imgs">${['degradation','components','montecarlo','risks'].map((k,i)=>`<img style="--i:${i}" alt="${k}" src="data:image/png;base64,${d.charts[k]}">`).join('')}</div>`;
+  $$('#labOut .tab').forEach(b=>b.onclick=()=>{$$('#labOut .tab').forEach(x=>x.classList.remove('on'));b.classList.add('on');$('#tbl').innerHTML=tabs[b.dataset.t]})}
+$('#labBtn').onclick=async()=>{if(!last)return;const b=$('#labBtn'),o=b.innerHTML;b.disabled=true;b.innerHTML='جارٍ التوليد<span class="sp"></span>';
+  try{const r=await post('/api/report');if(!r.ok)throw 0;labView(await r.json())}catch(e){$('#labOut').innerHTML='<p style="color:var(--crit);margin-top:12px">تعذّر توليد التقرير. تأكد إن السيرفر شغّال وإن numpy/pandas/matplotlib متثبتين.</p>'}
+  b.disabled=false;b.innerHTML=o};
+$('#zipBtn').onclick=async()=>{if(!last)return;const b=$('#zipBtn');b.disabled=true;
+  try{const r=await post('/api/report.zip');if(!r.ok)throw 0;const u=URL.createObjectURL(await r.blob()),a=document.createElement('a');a.href=u;a.download='laptop-longevity-report.zip';a.click();setTimeout(()=>URL.revokeObjectURL(u),2000)}
+  catch(e){$('#labOut').innerHTML='<p style="color:var(--crit);margin-top:12px">تعذّر تحميل التقرير.</p>'}
+  b.disabled=false};
+</script>
+<script>
+/* ═════════════ UI v3 motion layer: preloader · stars · pill nav · 3D ID card · stagger · tabs ═════════════ */
+(()=>{
+const RM=matchMedia('(prefers-reduced-motion:reduce)').matches,B=document.body;
+const q=s=>document.querySelector(s),qa=s=>[...document.querySelectorAll(s)];
+let fxOn=true;try{fxOn=localStorage.getItem('llm_fx')!=='0'}catch(_){}
+
+/* ── 1) Preloader: counter follows REAL milestones (DOM → fonts → agent discovery → load) ── */
+B.classList.add('loading');
+const pre=q('#pre'),pn=q('#pn'),pb=q('#pb'),pl=q('#pl');
+let target=8,shown=0,finished=false;const t0=performance.now(),MIN=RM?150:1300;
+const lab=t=>{if(pl.textContent!==t)pl.textContent=t};
+const bump=(v,t)=>{if(v>target)target=v;if(t)lab(t)};
+lab('LOADING INTERFACE');bump(25);
+(document.fonts&&document.fonts.ready?Promise.race([document.fonts.ready,new Promise(r=>setTimeout(r,2500))]):Promise.resolve()).then(()=>bump(55,'LOADING FONTS'));
+Promise.race([typeof ready!=='undefined'?ready:Promise.resolve(),new Promise(r=>setTimeout(r,4500))]).then(()=>bump(88,'CONNECTING TO LOCAL AGENT'));
+const loaded=document.readyState==='complete'?Promise.resolve():new Promise(r=>addEventListener('load',r,{once:true}));
+Promise.all([loaded,new Promise(r=>setTimeout(r,MIN))]).then(()=>{bump(100,'READY')});
+function finish(){if(finished)return;finished=true;pn.textContent='100';pb.style.transform='scaleX(1)';
+  setTimeout(()=>{pre.classList.add('out');B.classList.remove('loading');dispatchEvent(new Event('ui:ready'));setTimeout(()=>pre.remove(),950)},RM?0:380)}
+(function tick(){const el=performance.now()-t0;
+  const cap=Math.min(100,(el/MIN)*100+8);                       // never faster than the minimum duration
+  const goal=Math.min(target,cap);
+  shown+=(goal-shown)*(RM?1:.075)+(goal>shown?.12:0);if(shown>goal)shown=goal;
+  pn.textContent=Math.floor(shown);pb.style.transform='scaleX('+(shown/100)+')';
+  if(shown>=99.6&&target>=100)return finish();requestAnimationFrame(tick)})();
+setTimeout(finish,7000);                                         // fail-safe: never trap the user on the loader
+
+/* ── 2) Starfield backdrop (canvas, pauses when hidden / effects off) ── */
+const cv=q('#stars'),cx=cv.getContext('2d');let W=0,H=0,D=1,stars=[],mx=0,my=0,tx=0,ty=0,raf=0;
+function sizeStars(){D=Math.min(devicePixelRatio||1,2);W=cv.width=innerWidth*D;H=cv.height=innerHeight*D;
+  const n=Math.max(60,Math.min(190,Math.round(innerWidth*innerHeight/9500)));
+  stars=Array.from({length:n},()=>({x:Math.random()*W,y:Math.random()*H,z:.25+Math.random()*.75,r:(.4+Math.random()*1.1)*D,p:Math.random()*6.28,s:.4+Math.random()*1.2,c:Math.random()<.22?'147,180,255':'255,255,255'}));drawStars(0)}
+function drawStars(t){cx.clearRect(0,0,W,H);mx+=(tx-mx)*.04;my+=(ty-my)*.04;
+  for(const s of stars){const a=RM?.55:.25+.75*Math.abs(Math.sin(t*.0006*s.s+s.p));
+    if(!RM){s.y-=.05*s.z*D;if(s.y<-4)s.y=H+4}
+    cx.fillStyle='rgba('+s.c+','+(a*s.z).toFixed(3)+')';cx.beginPath();cx.arc(s.x+mx*s.z*18*D,s.y+my*s.z*18*D,s.r*s.z,0,6.283);cx.fill()}}
+function loop(t){drawStars(t);raf=requestAnimationFrame(loop)}
+function fxApply(){cancelAnimationFrame(raf);B.classList.toggle('fx-off',!fxOn);q('#fx').setAttribute('aria-pressed',fxOn);
+  if(fxOn){sizeStars();if(!RM)raf=requestAnimationFrame(loop)}}
+addEventListener('resize',()=>{if(fxOn)sizeStars();placeNav()});
+addEventListener('pointermove',e=>{tx=e.clientX/innerWidth-.5;ty=e.clientY/innerHeight-.5},{passive:true});
+document.addEventListener('visibilitychange',()=>{cancelAnimationFrame(raf);if(!document.hidden&&fxOn&&!RM)raf=requestAnimationFrame(loop)});
+q('#fx').onclick=()=>{fxOn=!fxOn;try{localStorage.setItem('llm_fx',fxOn?'1':'0')}catch(_){}fxApply()};
+
+/* ── 3) Pill nav: sliding active indicator + scroll-spy ── */
+const ind=q('#nind'),links=qa('#pn2 a[data-s]');let cur=null;
+function placeNav(){const a=cur||links[0];if(!a)return;ind.style.width=a.offsetWidth+'px';ind.style.transform='translateX('+a.offsetLeft+'px)'}
+function setActive(id){const a=links.find(l=>l.dataset.s===id);if(!a||a===cur)return;cur=a;links.forEach(l=>l.classList.toggle('on',l===a));placeNav()}
+const secEl={home:()=>q('#hero'),resw:()=>{const r=q('#res');return r&&r.style.display==='block'?r:null},sec:()=>q('#sec'),libs:()=>q('#libs')};
+let spyT=0;function spy(){spyT=0;let best='home',bt=-1e9;const y=innerHeight*.38;
+  for(const k of ['home','resw','sec','libs']){const e=secEl[k]();if(!e)continue;const t=e.getBoundingClientRect().top;if(t<=y&&t>bt){bt=t;best=k}}
+  setActive(best)}
+addEventListener('scroll',()=>{if(!spyT)spyT=requestAnimationFrame(spy)},{passive:true});
+links.forEach(a=>a.addEventListener('click',e=>{const k=a.dataset.s;const t=k==='resw'?(secEl.resw()||q('#hero')):secEl[k]();if(t){e.preventDefault();t.scrollIntoView({behavior:RM?'auto':'smooth',block:'start'});setActive(k)}}));
+document.fonts&&document.fonts.ready.then(placeNav);requestAnimationFrame(()=>{placeNav();spy()});
+if(window.ResizeObserver)new ResizeObserver(()=>placeNav()).observe(q('#pn2'));
+
+/* ── 4) Rotating typewriter subtitle ── */
+const PH=['قراءة حقيقية للبطارية والقرص','توقّع عمر جهازك بالأرقام','فحص أمان محلي بدون رفع ملفات','يشتغل على أي جهاز تبعته له'];
+function typer(){const el=q('#typed');if(RM){el.textContent=PH[0];return}let i=0,j=0,del=false;
+  (function step(){const w=PH[i];el.textContent=w.slice(0,j);let d=del?26:58;
+    if(!del&&j===w.length){del=true;d=1700}else if(del&&j===0){del=false;i=(i+1)%PH.length;d=350}else j+=del?-1:1;setTimeout(step,d)})()}
+addEventListener('ui:ready',typer,{once:true});
+
+/* ── 5) Interactive 3D ID card (CSS 3D, pointer tilt + sheen + parallax layers) ── */
+const lan=q('#lan'),idc=q('#idc'),sw=q('#swing');
+if(!RM){let busy=0,ev=null;
+  const apply=()=>{busy=0;const r=idc.getBoundingClientRect(),cxn=r.left+r.width/2,cyn=r.top+r.height/2;
+    const nx=Math.max(-1,Math.min(1,(ev.clientX-cxn)/(r.width*.9))),ny=Math.max(-1,Math.min(1,(ev.clientY-cyn)/(r.height*.9)));
+    idc.style.setProperty('--ry',(nx*18).toFixed(2)+'deg');idc.style.setProperty('--rx',(-ny*14).toFixed(2)+'deg');
+    idc.style.setProperty('--mx',((ev.clientX-r.left)/r.width*100).toFixed(1)+'%');idc.style.setProperty('--my',((ev.clientY-r.top)/r.height*100).toFixed(1)+'%');idc.style.setProperty('--sh',.9)};
+  lan.addEventListener('pointermove',e=>{ev=e;sw.classList.add('p');if(!busy)busy=requestAnimationFrame(apply)});
+  lan.addEventListener('pointerleave',()=>{sw.classList.remove('p');['--rx','--ry'].forEach(k=>idc.style.setProperty(k,'0deg'));idc.style.setProperty('--sh',.5)});
+}
+function idCard(d){const E=k=>((d.evidence||[]).find(e=>e.k===k)||{}).v||'—';
+  q('#idm').textContent=d.device&&d.device.length<60?d.device:(d.device||'جهازك').slice(0,56);
+  q('#idc2').textContent=(d.age_years!=null?d.age_years+' سنة':'')+(d.measured_pct!=null?' · مقاس '+d.measured_pct+'%':'');
+  q('#idn').textContent='SCAN '+new Date().toISOString().slice(0,10);
+  q('#id1').textContent=E('المعالج').replace(/\(R\)|\(TM\)|CPU|Processor/g,'').replace(/\s+/g,' ').trim();q('#id2').textContent=E('الرامات');
+  q('#id3').textContent=E('نوع التخزين');q('#id4').textContent=E('سعة البطارية');
+  q('#idst').textContent=d.demo?'SAMPLE DATA':d.mode==='browser'?'QUICK SCAN':d.status==='ok'?'HEALTHY':d.status==='warn'?'ATTENTION':'CRITICAL';
+  const arc=q('#idarc');arc.style.transition='none';arc.style.strokeDashoffset=326.7;void arc.getBoundingClientRect();arc.style.transition='';
+  requestAnimationFrame(()=>arc.style.strokeDashoffset=326.7*(1-d.score/100));
+  const el=q('#ids');if(RM){el.textContent=Math.round(d.score)}else{const t=performance.now();(function f(n){const p=Math.min(1,(n-t)/1600);el.textContent=Math.round(d.score*(1-Math.pow(1-p,3)));if(p<1)requestAnimationFrame(f)})(t)}}
+
+/* ── 6) Staggered reveal for dynamically rendered groups ── */
+const sio=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('go');sio.unobserve(e.target)}}),{threshold:.08,rootMargin:'0px 0px -30px 0px'});
+function stagger(sel){qa(sel).forEach((e,i)=>{if(e.dataset.hide==='1')return;e.classList.remove('go');e.classList.add('stg');e.style.setProperty('--d',Math.min(i,14));void e.offsetWidth;sio.observe(e)})}
+
+/* ── 7) Animated filter tabs (evidence: measured/estimated · findings: severity) ── */
+function tabs(id,before,defs,sel,attr,after){let host=q('#'+id);
+  if(!host){host=document.createElement('div');host.id=id;host.className='tabs';host.setAttribute('role','tablist');host.innerHTML='<i class="ind"></i>'+defs.map(d=>`<button role="tab" data-v="${d[0]}">${d[1]}<span style="opacity:.6;margin-inline-start:6px" data-n></span></button>`).join('');
+    before.parentNode.insertBefore(host,before);
+    host.addEventListener('click',e=>{const b=e.target.closest('button');if(b)pick(host,b.dataset.v,sel,attr)})}
+  host._cfg=[sel,attr];const items=qa(sel);
+  host.querySelectorAll('button').forEach(b=>{const v=b.dataset.v;b.querySelector('[data-n]').textContent=v==='all'?items.length:items.filter(e=>e.getAttribute(attr)===v).length});
+  pick(host,'all',sel,attr);host.style.display=items.length?'':'none'}
+function pick(host,v,sel,attr){const bs=[...host.querySelectorAll('button')],b=bs.find(x=>x.dataset.v===v)||bs[0],ind=host.querySelector('.ind');
+  bs.forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-selected',x===b)});
+  ind.style.width=b.offsetWidth+'px';ind.style.transform='translateX('+b.offsetLeft+'px)';
+  qa(sel).forEach(e=>e.dataset.hide=(v==='all'||e.getAttribute(attr)===v)?'0':'1');stagger(sel)}
+
+/* ── hooks into the existing render pipeline (no logic replaced) ── */
+const _render=render;render=function(d){try{_render(d)}catch(e){console.warn('render',e)}try{idCard(d);
+    tabs('evtabs',q('#ev'),[['all','الكل'],['1','مقاس فعلي'],['0','تقدير']],'#ev .ev','data-r');
+    stagger('.top .kp');stagger('#risks .rk');stagger('#devcard .dv');stagger('#acts > *');
+    requestAnimationFrame(()=>{placeNav();spy()})}catch(e){console.warn('ui hook',e)}};
+const _svShow=svShow;svShow=function(d){_svShow(d);try{tabs('svtabs',q('#svres'),[['all','الكل'],['high','خطر'],['medium','مشبوه'],['low','للمراجعة']],'#svres .fd','data-s')}catch(e){console.warn('ui hook',e)}};
+
+fxApply();stagger('.stack .chip');
+})();
+</script>
+</body>
+</html>

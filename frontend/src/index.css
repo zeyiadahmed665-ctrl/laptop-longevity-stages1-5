@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+body {
+  margin: 0;
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: #060d1a;
+  color: #e6edf7;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Official project background image, cover = no stretching or distortion.
+   A dark translucent navy overlay keeps text and cards readable. */
+.app-bg {
+  background:
+    linear-gradient(rgba(4, 12, 28, 0.45), rgba(4, 12, 28, 0.66)),
+    url('/assets/background.jpg') center / cover no-repeat fixed;
+  min-height: 100vh;
+}
+
+/* Flat professional card: thin border, no glow. */
+.card {
+  background: rgba(10, 24, 48, 0.82); backdrop-filter: blur(6px);
+  border: 1px solid #1b2f4d;
+  border-radius: 14px;
+}
+
+.health-ring {
+  border-radius: 9999px;
+  border: 5px solid #164e7e;
+  border-top-color: #38bdf8;
+}
+
+/* Dynamic status colors: soft glow only, calm pulse for critical. */
+.status-critical { border-color: rgba(248, 113, 113, 0.45) !important; box-shadow: 0 0 14px rgba(248, 113, 113, 0.12); animation: status-pulse 2.6s ease-in-out infinite; }
+.status-warning { border-color: rgba(251, 146, 60, 0.4) !important; box-shadow: 0 0 12px rgba(251, 146, 60, 0.10); }
+@keyframes status-pulse {
+  0%, 100% { box-shadow: 0 0 8px rgba(248, 113, 113, 0.08); }
+  50% { box-shadow: 0 0 18px rgba(248, 113, 113, 0.20); }
+}
+.fade-in { animation: fade-in 0.45s ease both; }
+@keyframes fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.bar-anim { transition: width 0.7s ease, background-color 0.4s ease; }
+@media (prefers-reduced-motion: reduce) {
+  .status-critical, .fade-in { animation: none; }
+  .bar-anim { transition: none; }
+}

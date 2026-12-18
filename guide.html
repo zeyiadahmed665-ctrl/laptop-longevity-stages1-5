@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Laptop Longevity Master — دليل المشروع</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800;900&family=Sora:wght@600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#070a14;--v:#8b5cf6;--c:#22d3ee;--p:#f472b6;--ok:#34d399;--gold:#fbbf24;--tx:#e6ebf7;--mut:#8a97b5}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth}
+body{font-family:Cairo,system-ui,sans-serif;background:var(--bg);color:var(--tx);overflow-x:hidden;line-height:1.9}
+#bg{position:fixed;inset:0;z-index:-2;width:100%;height:100%}
+.blob{position:fixed;z-index:-3;border-radius:50%;filter:blur(95px);opacity:.35;animation:fl 18s ease-in-out infinite alternate}
+.b1{width:520px;height:520px;background:var(--v);top:-120px;right:-80px}.b2{width:460px;height:460px;background:var(--c);bottom:-140px;left:-100px;animation-delay:-6s}.b3{width:320px;height:320px;background:var(--p);top:45%;left:40%;opacity:.18;animation-delay:-11s}
+@keyframes fl{to{transform:translate(70px,-50px) scale(1.2)}}
+nav{position:sticky;top:0;z-index:10;display:flex;justify-content:space-between;align-items:center;padding:12px 24px;background:#070a14b3;backdrop-filter:blur(14px);border-bottom:1px solid #ffffff14}
+.logo{font-family:Sora,sans-serif;font-weight:800;font-size:15px;letter-spacing:.06em;background:linear-gradient(90deg,var(--c),var(--v),var(--p));-webkit-background-clip:text;background-clip:text;color:transparent}
+nav div{display:flex;gap:16px;font-size:13px;flex-wrap:wrap}nav a{color:var(--mut);text-decoration:none;transition:.2s}nav a:hover{color:var(--c)}
+section,header{max-width:1120px;margin:auto;padding:56px 22px}
+header{text-align:center;padding-top:80px}
+.chip{display:inline-block;font-size:12px;padding:5px 16px;border-radius:99px;border:1px solid #22d3ee55;color:var(--c);background:#22d3ee12;margin:0 4px 14px}
+h1{font-family:Sora,sans-serif;font-weight:800;font-size:clamp(32px,7vw,76px);line-height:1.1;background:linear-gradient(110deg,#fff 15%,var(--c) 45%,var(--v) 75%,var(--p));background-size:220%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:sh 7s linear infinite}
+@keyframes sh{to{background-position:-220% 0}}
+header p{color:var(--mut);max-width:680px;margin:18px auto 0;font-size:17px}
+.stats{display:flex;justify-content:center;gap:14px;flex-wrap:wrap;margin-top:34px}
+.st{min-width:140px;padding:16px 20px;border-radius:18px;background:#ffffff0a;border:1px solid #ffffff1c}.st b{display:block;font-family:Sora;font-size:30px;color:var(--c)}.st small{color:var(--mut)}
+h2{font-size:28px;font-weight:900;margin-bottom:6px}h2 span{background:linear-gradient(90deg,var(--c),var(--v));-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:var(--mut);margin-bottom:26px}
+.g{background:#ffffff09;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid #ffffff1c;border-radius:22px;padding:22px;transition:.35s}
+.g:hover{transform:translateY(-6px);border-color:#22d3ee66;box-shadow:0 14px 40px #8b5cf622}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+.ic{font-size:30px;display:block;margin-bottom:6px}.g h3{font-size:17px;margin-bottom:4px}.g p{color:var(--mut);font-size:14px;line-height:1.9}
+.rv{opacity:0;transform:translateY(30px);transition:.8s cubic-bezier(.2,.8,.2,1)}.rv.in{opacity:1;transform:none}
+/* architecture */
+.arch{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;gap:10px;align-items:center}
+.nd{text-align:center;padding:18px 12px;border-radius:18px;background:#ffffff0c;border:1px solid #ffffff22}
+.nd.f{border-color:var(--c);box-shadow:0 0 28px #22d3ee33}.nd.b{border-color:var(--v);box-shadow:0 0 28px #8b5cf633}.nd.d{border-color:var(--p);box-shadow:0 0 28px #f472b633}
+.nd b{display:block;font-size:16px}.nd small{color:var(--mut);font-size:12px;line-height:1.7;display:block;margin-top:4px}
+.ar{font-size:26px;color:var(--c);animation:mv 1.6s ease-in-out infinite}@keyframes mv{50%{transform:translateX(-8px)}}
+.verdict{margin-top:18px;text-align:center;padding:16px;border-radius:18px;background:linear-gradient(110deg,#8b5cf622,#22d3ee22);border:1px solid #ffffff22;font-weight:800}
+/* steps */
+.steps{counter-reset:s;display:grid;gap:14px}
+.step{display:flex;gap:16px;align-items:flex-start}.step:before{counter-increment:s;content:counter(s);flex:0 0 42px;height:42px;border-radius:14px;background:linear-gradient(135deg,var(--v),var(--c));display:grid;place-items:center;font-weight:900;font-family:Sora}
+.step h3{font-size:16px}.step p{color:var(--mut);font-size:14px}
+pre{direction:ltr;text-align:left;position:relative;background:#050812;border:1px solid #243052;border-radius:14px;padding:14px 56px 14px 14px;margin-top:8px;font-size:13px;color:#a5f3fc;overflow-x:auto;font-family:Consolas,monospace}
+pre button{position:absolute;right:8px;top:8px;border:0;background:#8b5cf6;color:#fff;border-radius:8px;padding:4px 10px;cursor:pointer;font-size:11px}
+/* team */
+.leaders{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin-bottom:22px}
+.lead{position:relative;text-align:center;padding:26px 18px;border-radius:24px;background:linear-gradient(160deg,#fbbf2420,#8b5cf61a);border:1px solid #fbbf2477;overflow:hidden}
+.lead:before{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 40%,#fbbf2430 50%,transparent 60%);transform:translateX(-100%);animation:sw 4s infinite}@keyframes sw{to{transform:translateX(100%)}}
+.crown{font-size:44px;display:block;animation:fl2 3s ease-in-out infinite}@keyframes fl2{50%{transform:translateY(-6px) rotate(-6deg)}}
+.badge{display:inline-block;margin:6px 0;padding:3px 14px;border-radius:99px;font-size:12px;font-weight:800;color:#201300;background:linear-gradient(90deg,#fde68a,var(--gold))}
+.lead h3{font-size:20px}.lead p{font-size:13px;color:#d9c9a0}
+.mem{padding:18px}.av{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font-weight:900;background:linear-gradient(135deg,var(--v),var(--p));margin-bottom:8px}
+.mem h3{font-size:16px}.mem ul{margin:8px 18px 0 0;font-size:13px;color:var(--mut);line-height:1.8}.mem li::marker{color:var(--c)}
+.note{margin-top:16px;text-align:center;color:var(--mut);font-size:13px}
+footer{text-align:center;padding:40px 20px;color:var(--mut);font-size:13px}
+@media(max-width:760px){.arch{grid-template-columns:1fr}.ar{transform:rotate(-90deg);text-align:center;animation:none}}
+</style>
+</head>
+<body>
+<canvas id="bg"></canvas><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+<nav><span class="logo">LAPTOP LONGEVITY MASTER</span><div><a href="#idea">الفكرة</a><a href="#arch">المعمارية</a><a href="#feat">المميزات</a><a href="#prob">المشاكل</a><a href="#run">التشغيل</a><a href="#team">الفريق</a></div></nav>
+
+<header>
+  <span class="chip">Full-Stack</span><span class="chip">Python · FastAPI</span><span class="chip">HTML · CSS · JS</span><span class="chip">2026</span>
+  <h1>LAPTOP LONGEVITY MASTER</h1>
+  <p>منصة تحلّل بيانات اللابتوب الفعلية (البطارية، القرص، المعالج، الرامات) وتحسب عمره المتبقي، وتتوقع نوافذ الأعطال، وتعطيك خطة صحيحة لإطالة عمره.</p>
+  <div class="stats"><div class="st"><b data-n="5">0</b><small>مكوّنات مُحلَّلة</small></div><div class="st"><b data-n="5">0</b><small>أنواع توقّع أعطال</small></div><div class="st"><b data-n="12">0</b><small>عضو في الفريق</small></div><div class="st"><b data-n="100">0</b><small>% تحليل محلي</small></div></div>
+</header>
+
+<section id="idea" class="rv"><h2>💡 <span>فكرة المشروع</span></h2><p class="sub">من الملفات التقنية المعقّدة إلى إجابة واضحة: "لابتوبي هيعيش قد إيه؟"</p>
+<div class="grid">
+<div class="g"><span class="ic">📥</span><h3>1) جمع البيانات</h3><p>Agent محلي بيقرا بيانات الجهاز اللي شغّال عليه (ويندوز / لينكس / ماك): البطارية (سعة، دورات، سجل)، القرص عبر SMART (Wear / إجمالي الكتابة / ساعات التشغيل)، المعالج، الكارت، الرامات، الـ BIOS، الحرارة. أو ترفع <b>battery-report.html</b> و<b>dxdiag.txt</b> يدويًا.</p></div>
+<div class="g"><span class="ic">🧮</span><h3>2) نماذج هندسية</h3><p>تدهور أُسّي للبطارية، استهلاك TBW للتخزين، ومؤشر إجهاد حراري مبني على فئة المعالج والعمر وساعات الاستخدام. كل مكوّن بيتحول لدرجة 0–100.</p></div>
+<div class="g"><span class="ic">🎯</span><h3>3) توقّع وخطة</h3><p>عمر متبقٍّ مع نسبة ثقة، ونافذة فشل متوقعة لكل مكوّن، وخطة صيانة مخصصة لكل جهاز، وكل رقم موسوم "مقاس" أو "تقدير".</p></div>
+</div></section>
+
+<section id="arch" class="rv"><h2>🏗️ <span>هل هو باك إند ولا فرونت إند؟</span></h2><p class="sub">المشروع <b>Full-Stack</b>: واجهة أمامية + خادم خلفي محلي. مش فرونت فقط ولا باك فقط.</p>
+<div class="g"><div class="arch">
+<div class="nd f"><b>🎨 Frontend</b><small>HTML + CSS + JavaScript<br>Chart.js · أنيميشن · RTL<br>رفع الملفات وعرض النتائج</small></div><div class="ar">⇄</div>
+<div class="nd b"><b>⚙️ Backend</b><small>Python + FastAPI<br>/api/scan · /api/analyze<br>المحلّلات + محرك الحسابات</small></div><div class="ar">⇄</div>
+<div class="nd d"><b>💻 بيانات الجهاز</b><small>PowerShell / CIM · powercfg<br>psutil · dxdiag<br>عدّادات القرص</small></div>
+</div><div class="verdict">المتصفح لا يستطيع قراءة عتاد الجهاز، لذلك الباك إند المحلي هو الـ Agent. لو بعتّ المشروع لحد، هيقرا جهازه هو. والنسخة السحابية لا تقرأ جهازك أبدًا (فحص سريع من المتصفح فقط).</div></div></section>
+
+<section id="feat" class="rv"><h2>✨ <span>المميزات</span></h2><p class="sub">كل ميزة مبنية على بيانات حقيقية أو منطق مُعلن.</p>
+<div class="grid">
+<div class="g"><span class="ic">⚡</span><h3>فحص بضغطة واحدة</h3><p>يقرأ الجهاز مباشرة بدون رفع ملفات.</p></div>
+<div class="g"><span class="ic">🔋</span><h3>صحة البطارية</h3><p>سعة التصميم مقابل السعة الفعلية ودورات الشحن، مع توقّع الوصول لـ 70%.</p></div>
+<div class="g"><span class="ic">🗄️</span><h3>عمر التخزين</h3><p>يستخدم Wear الحقيقي من الدرايف لو متاح، ويتنبه لأخطاء القراءة والكتابة.</p></div>
+<div class="g"><span class="ic">🌡️</span><h3>إجهاد حراري</h3><p>تقدير لعمر المعجون الحراري والمراوح والسيليكون حسب الاستخدام والغبار.</p></div>
+<div class="g"><span class="ic">🔍</span><h3>شفافية الأرقام</h3><p>لوحة "مصدر كل رقم" تفرّق بين المقاس والتقدير وتذكر مصدر القراءة (CIM، smartctl، sysfs...).</p></div>
+<div class="g"><span class="ic">📈</span><h3>سجل فحوصات محلي</h3><p>كل فحص بيتحفظ على جهازك، ومع الوقت بيتحسب ميل البطارية ومعدل كتابة القرص من قياسات حقيقية.</p></div>
+<div class="g"><span class="ic">📉</span><h3>مسار التدهور</h3><p>رسم 60 شهرًا مقابل حد الاستبدال، وتوقّع أعطال بنطاق زمني.</p></div>
+<div class="g"><span class="ic">✅</span><h3>خطة إطالة العمر</h3><p>مهام قابلة للتعليم: حد شحن 80%، تفريغ مساحة، تنظيف، تغيير المعجون.</p></div>
+<div class="g"><span class="ic">🔒</span><h3>خصوصية</h3><p>المعالجة كلها على جهازك، والسيرفر المحلي بيرفض أي موقع غريب يحاول يقرا بياناتك، ولا بيانات تُرفع لأي سحابة.</p></div>
+</div></section>
+
+<section id="prob" class="rv"><h2>🧭 <span>المشاكل التي يحلها في 2026</span></h2><p class="sub">مشاكل واقعية يواجهها أي مستخدم لابتوب اليوم.</p>
+<div class="grid">
+<div class="g"><span class="ic">🛒</span><h3>شراء لابتوب مستعمل بدون ضمان</h3><p>البائع يقول "حالته ممتازة" والمشتري لا يملك طريقة لفحص البطارية والقرص فعليًا.</p></div>
+<div class="g"><span class="ic">♻️</span><h3>استبدال أجهزة قبل أوانها</h3><p>ناس بتغيّر لابتوب لأنه "بطيء" بينما الحل بطارية أو SSD أو رامات. ده بيوفر فلوس ويقلل النفايات الإلكترونية.</p></div>
+<div class="g"><span class="ic">📄</span><h3>تقارير ويندوز مش مفهومة</h3><p>battery-report وdxdiag مليانين أرقام. المشروع بيترجمها لقرار واضح.</p></div>
+<div class="g"><span class="ic">💥</span><h3>فقدان بيانات مفاجئ</h3><p>القرص اللي قارب على نهاية عمره بيدّي إنذار مبكر ونسخ احتياطي.</p></div>
+<div class="g"><span class="ic">🧩</span><h3>نصائح عامة لا تناسب جهازك</h3><p>كل جهاز ليه عمر واستخدام مختلف، فالخطة بتتغير من لابتوب للتاني.</p></div>
+<div class="g"><span class="ic">🛡️</span><h3>القلق على الخصوصية</h3><p>التحليل محلي بالكامل بدل رفع بيانات الجهاز لخدمة خارجية.</p></div>
+</div></section>
+
+<section id="run" class="rv"><h2>🚀 <span>طريقة التشغيل</span></h2><p class="sub">ويندوز: دبل كليك على <b>start.bat</b>. لينكس/ماك: <b>./start.sh</b>. أو ملف EXE واحد من <b>build_exe.bat</b>.</p>
+<div class="g steps">
+<div class="step"><div><h3>التشغيل بضغطة واحدة</h3><p>start.bat بيطلب صلاحية Administrator، وينشئ بيئة بايثون ويثبّت المكتبات أول مرة، ويفتح الموقع تلقائيًا.</p><pre>start.bat   (Windows)
+./start.sh  (Linux / macOS)<button>نسخ</button></pre></div></div>
+<div class="step"><div><h3>أو يدويًا</h3><pre>pip install -r requirements.txt
+python app.py<button>نسخ</button></pre></div></div>
+<div class="step"><div><h3>فتح الموقع</h3><p>بيتفتح تلقائيًا على <b>http://127.0.0.1:8000</b>. النقطة الخضراء أعلى الصفحة تعني أن الـ Agent متصل.</p></div></div>
+<div class="step"><div><h3>الفحص</h3><p>اضغط <b>افحص جهازي الآن</b>. أو للرفع اليدوي، ولّد الملفين:</p><pre>powercfg /batteryreport /output battery-report.html
+dxdiag /t dxdiag.txt<button>نسخ</button></pre></div></div>
+<div class="step"><div><h3>قراءة النتائج</h3><p>راجع الدرجة العامة، توقّع الأعطال، لوحة مصدر الأرقام، ثم نفّذ خطة إطالة العمر.</p></div></div>
+</div></section>
+
+<section id="team" class="rv"><h2>👥 <span>فريق العمل وتوزيع المهام</span></h2><p class="sub">قائدان للفريق، و10 أعضاء، و20 مهمة موزّعة بالتساوي (مهمتان لكل عضو).</p>
+<div class="leaders">
+<div class="lead"><span class="crown">👑</span><span class="badge">⭐ قائد الفريق</span><h3>مصطفى محمود السيد</h3><p>قيادة المشروع · هندسة النظام · مراجعة الباك إند والخوارزميات · تنسيق الفريق</p></div>
+<div class="lead"><span class="crown">👑</span><span class="badge">⭐ قائد الفريق</span><h3>مصطفى محمود محمد</h3><p>قيادة المشروع · تجربة المستخدم · مراجعة الفرونت إند · التسليم والعرض</p></div>
+</div>
+<div class="grid" id="mem"></div>
+<p class="note">المهام موزّعة بالتساوي على الأعضاء العشرة (2 × 10 = 20 مهمة). القادة مسؤولون عن المراجعة والتكامل.</p></section>
+
+<footer>© 2026 Laptop Longevity Master · صُنع بواسطة فريق <b style="color:var(--c)">unlim1ted</b> ❤️</footer>
+
+<script>
+const T=["محلّل تقرير البطارية (battery-report)","محلّل ملف dxdiag","ماسح النظام عبر PowerShell/CIM","نموذج استهلاك الـ SSD وTBW","نموذج الإجهاد الحراري","نموذج التدهور الأُسّي للبطارية","حساب نسبة الثقة ونوافذ الأعطال","مولّد خطة إطالة العمر","واجهات FastAPI وCORS","تصميم الواجهة وتخطيط RTL","الخلفية المتحركة وعدّاد الدرجة","كروت المكوّنات وألوان الحالات","رسم Chart.js لمسار التدهور","منطقة رفع الملفات والنماذج","لوحة مصدر الأرقام (مقاس/تقدير)","اختبار على أجهزة حقيقية","معايرة المعادلات ومراجعة المنطق","كتابة README والتوثيق","سكربتات التشغيل والتجهيز","العرض التقديمي وتجهيز الديمو"];
+const M=["إسلام الدسوقي","محمد سيد","محمود","زياد أحمد","مريم جابر","مريم مسعد","همس","ياسمين","روفان","ناديه"];
+document.getElementById('mem').innerHTML=M.map((n,i)=>`<div class="g mem rv"><div class="av">${n[0]}</div><h3>${n}</h3><ul><li>${T[i]}</li><li>${T[i+10]}</li></ul></div>`).join('');
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.12});
+document.querySelectorAll('.rv').forEach(e=>io.observe(e));
+document.querySelectorAll('[data-n]').forEach(el=>{const to=+el.dataset.n,t0=performance.now();(function s(t){const p=Math.min(1,(t-t0)/1800);el.textContent=Math.round(to*(1-Math.pow(1-p,3)));if(p<1)requestAnimationFrame(s)})(t0)});
+document.querySelectorAll('pre button').forEach(b=>b.onclick=()=>{navigator.clipboard.writeText(b.parentElement.firstChild.textContent.trim()).then(()=>{b.textContent='تم ✓';setTimeout(()=>b.textContent='نسخ',1500)}).catch(()=>{})});
+(()=>{const c=document.getElementById('bg'),x=c.getContext('2d');let W,H,P=[];
+const rs=()=>{W=c.width=innerWidth;H=c.height=innerHeight;P=Array.from({length:Math.min(80,W/18|0)},()=>({x:Math.random()*W,y:Math.random()*H,vx:(Math.random()-.5)*.4,vy:(Math.random()-.5)*.4}))};rs();addEventListener('resize',rs);
+(function f(){x.clearRect(0,0,W,H);P.forEach((p,i)=>{p.x+=p.vx;p.y+=p.vy;if(p.x<0||p.x>W)p.vx*=-1;if(p.y<0||p.y>H)p.vy*=-1;x.fillStyle='#22d3ee99';x.beginPath();x.arc(p.x,p.y,1.6,0,7);x.fill();
+for(let j=i+1;j<P.length;j++){const q=P[j],d=Math.hypot(p.x-q.x,p.y-q.y);if(d<130){x.strokeStyle=`rgba(139,92,246,${.35*(1-d/130)})`;x.beginPath();x.moveTo(p.x,p.y);x.lineTo(q.x,q.y);x.stroke()}}});requestAnimationFrame(f)})()})();
+</script>
+</body>
+</html>
