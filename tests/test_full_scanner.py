@@ -334,3 +334,16 @@ def test_full_scan_report_new_fields_validated_and_sanitized():
                 {**rep, "disk": {"smart_ok": "yes"}}, {**rep, "cpu_model": 5}):
         assert c.post("/api/full-scan-report",
                       json={"consent": True, "report": bad}).status_code == 400, bad
+
+
+def test_self_test_mode_no_server():
+    import subprocess, sys
+    out = subprocess.run([sys.executable, os.path.join(ROOT, "scanner_downloads", "full_scanner.py"),
+                          "--self-test"], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0
+    assert "no server started, nothing uploaded" in out.stdout
+    report = json.loads(out.stdout[:out.stdout.rindex("}") + 1])
+    assert report["scanner"] == "laptop-longevity-full-scanner"
+    assert "unavailable" in report and "unavailable_reasons" in report
+    for banned in ("hostname", "username", "serial", "uuid"):
+        assert banned not in json.dumps(report).lower()

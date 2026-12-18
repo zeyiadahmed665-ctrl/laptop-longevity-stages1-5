@@ -774,7 +774,14 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     ap = argparse.ArgumentParser(description="Laptop Longevity Full Scanner")
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--self-test", action="store_true",
+                    help="collect once, print fields + unavailable reasons, exit (no server, no upload)")
     args = ap.parse_args()
+    if args.self_test:
+        report = collect()
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        print("Self-test only: no server started, nothing uploaded.", flush=True)
+        return
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print("Laptop Longevity Full Scanner is running on this computer only.", flush=True)
     print(f"Pairing token (paste it into the website): {TOKEN}", flush=True)
