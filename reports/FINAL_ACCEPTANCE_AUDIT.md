@@ -9,7 +9,7 @@ Updated: 2026-12-19, on `audit/full-project-testing` at snapshot
 catch-up commit `372bc92` plus image-upload commit `6f1fde4` (this
 report/test update ships in a following audit-branch commit — see git
 history for its exact SHA). `main` is `8133340`. The historical commit
-graph comparison was audit 25 ahead / 22 behind: the catch-up was a
+graph comparison was audit 27 ahead / 22 behind: the catch-up was a
 snapshot content synchronization, NOT a merge commit, so ancestry
 remains diverged while audit content includes main's platform content
 plus the corrections below. No merge into main, rebase, force-push, or
@@ -95,3 +95,6 @@ for GitHub Actions test execution. Test numbers above are local only.
 3. Medium: no CI (workflows permission); results above are local.
 4. Medium: commit ancestry remains diverged (snapshot catch-up, not a
    merge commit); any merge/deploy needs explicit owner approval.
+
+
+Latest audit commit: a82c554 (images fixed, docs updated); comparison 27 ahead / 22 behind main 8133340.
