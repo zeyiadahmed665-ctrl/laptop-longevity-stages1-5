@@ -8,14 +8,27 @@ import { reportStore } from './reportsDb.js'
 import { normalizeScan } from './scanReport.js'
 
 const LOCAL_AGENT = 'http://127.0.0.1:8000'
+// The old local agent (port 8000) is only probed when this page itself was
+// served locally. On the public HTTPS site, probing http://127.0.0.1:8000
+// is blocked by the browser (CORS/private-network) and spams the console;
+// public visitors use Browser Scan or the explicit Full Scanner (8765,
+// pairing token) instead. Never substitute the server's localhost.
+export function isLocalPage() {
+  return ['127.0.0.1', 'localhost', '::1'].includes(window.location.hostname)
+}
+export class LocalAgentDisconnected extends Error {
+  constructor() { super('Local agent disconnected'); this.code = 'local-agent-disconnected' }
+}
 async function agentFetch(path, opts) {
-  try {
-    const r = await fetch(path, opts)
-    if (r.ok) return r
-    throw new Error('cloud')
-  } catch {
-    return fetch(LOCAL_AGENT + path, opts)
-  }
+  const r = await fetch(path, opts).catch(() => null)
+  if (r?.ok) return r
+  if (!isLocalPage()) throw new LocalAgentDisconnected()
+  return fetch(LOCAL_AGENT + path, opts)
+}
+export async function localAgentStatus() {
+  if (!isLocalPage()) return 'disconnected'
+  try { const r = await fetch(LOCAL_AGENT + '/api/health'); return r.ok ? 'connected' : 'disconnected' }
+  catch { return 'disconnected' }
 }
 
 export async function fetchLocal() {
@@ -60,8 +73,7 @@ export async function detectVisitor() {
     gpu = [info.vendor, info.architecture, info.device].filter(Boolean).join(' ')
     if (!gpu) {
       const gl = document.createElement('canvas').getContext('webgl')
-      const ext = gl?.getExtension('WEBGL_debug_renderer_info')
-      gpu = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : ''
+      gpu = gl ? String(gl.getParameter(gl.RENDERER) || '') : ''
     }
   } catch { /* GPU info unavailable */ }
   let storage = {}
@@ -114,6 +126,7 @@ export async function runBrowserScan() {
 // Real one-click hardware scan: local agent when present on this device,
 // otherwise the preliminary browser scan of the visitor's device.
 export async function runHardwareScan() {
+  if (!isLocalPage()) return runBrowserScan() // public site: no 8000 probe
   try {
     const res = await agentFetch('/api/scan', { method: 'POST' })
     if (res.ok) return res.json()
@@ -286,13 +299,127 @@ export async function askByte(message, history = [], options = {}) {
   return data.reply
 }
 
-// Full Scanner: user downloads + launches it manually; it prints a pairing
-// token. The website talks to it on localhost only, with that token.
-export async function connectFullScanner(token) {
-  const res = await fetch('http://127.0.0.1:8765/scan', {
+// ── One-Click Local Agent ─────────────────────────────────────────────
+// The agent is the same stdlib-only full_scanner.py, installed per-user
+// by the OS installer below and started by the user (a browser cannot
+// run local programs). It listens only on 127.0.0.1:8765, prints a
+// pairing token, auto-exits after 15 idle minutes, and stops on
+// /shutdown when permission is revoked. Detection is truthful: any
+// failure (not installed, not running, browser blocking loopback)
+// reports "disconnected", never a guessed "connected".
+export const LOCAL_AGENT_BASE = 'http://127.0.0.1:8765'
+
+async function fetchWithTimeout(fetchImpl, url, opts = {}, timeoutMs = 1500) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetchImpl(url, { ...opts, signal: opts.signal || controller.signal })
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+// Probe the local agent's /health (no token, no hardware data returned).
+export async function detectLocalAgent({ fetchImpl = globalThis.fetch, timeoutMs = 1500 } = {}) {
+  try {
+    const res = await fetchWithTimeout(fetchImpl, `${LOCAL_AGENT_BASE}/health`, {}, timeoutMs)
+    if (!res.ok) return { status: 'disconnected', reason: `agent health returned ${res.status}` }
+    const data = await res.json().catch(() => null)
+    if (!data?.ok || data.scanner !== 'laptop-longevity-full-scanner') {
+      return { status: 'disconnected', reason: 'unexpected response on port 8765' }
+    }
+    return {
+      status: 'connected',
+      version: data.version || null,
+      capabilities: Array.isArray(data.capabilities) ? data.capabilities : [],
+      diagnosticCategories: Array.isArray(data.diagnostic_categories)
+        ? data.diagnostic_categories : [],
+      // Diagnostics/scan/shutdown always need the token the agent
+      // printed in its window; health itself needs none.
+      pairingRequired: data.pairing_required !== false,
+    }
+  } catch {
+    return { status: 'disconnected', reason: 'agent not reachable on 127.0.0.1:8765' }
+  }
+}
+
+// Cloud = this website's backend health. Offline still allows the
+// local agent + saved reports; only uploads/Byte/server insights fail.
+export async function detectCloudStatus({ fetchImpl = globalThis.fetch, timeoutMs = 4000 } = {}) {
+  try {
+    const res = await fetchWithTimeout(fetchImpl, '/api/health', {}, timeoutMs)
+    return { status: res.ok ? 'online' : 'offline' }
+  } catch {
+    return { status: 'offline' }
+  }
+}
+
+// Pure UI state machine (unit-tested): cloud / agent / permission /
+// scanner. Invalid transitions are ignored, so the UI can never claim
+// e.g. "scanner completed" without a run, or "approved" after a revoke
+// without a fresh request.
+export const initialAgentState = {
+  cloud: 'unknown', // unknown | online | offline
+  agent: 'unknown', // unknown | connected | disconnected
+  permission: 'pending', // pending | approved | denied
+  scanner: 'idle', // idle | running | completed | failed
+}
+export function nextAgentState(state, event) {
+  const s = { ...initialAgentState, ...state }
+  switch (event?.type) {
+    case 'CLOUD_ONLINE': return { ...s, cloud: 'online' }
+    case 'CLOUD_OFFLINE': return { ...s, cloud: 'offline' }
+    case 'AGENT_CONNECTED': return { ...s, agent: 'connected' }
+    case 'AGENT_DISCONNECTED':
+      return { ...s, agent: 'disconnected',
+        scanner: s.scanner === 'running' ? 'failed' : s.scanner }
+    case 'PERMISSION_REQUESTED':
+      return s.permission === 'approved' ? s : { ...s, permission: 'pending' }
+    case 'PERMISSION_APPROVED':
+      return s.permission === 'pending' ? { ...s, permission: 'approved' } : s
+    case 'PERMISSION_DENIED':
+    case 'PERMISSION_REVOKED':
+      return { ...s, permission: 'denied',
+        scanner: s.scanner === 'running' ? 'failed' : s.scanner }
+    case 'SCANNER_STARTED':
+      return s.permission === 'approved' && s.agent === 'connected'
+        ? { ...s, scanner: 'running' } : s
+    case 'SCANNER_COMPLETED':
+      return s.scanner === 'running' ? { ...s, scanner: 'completed' } : s
+    case 'SCANNER_FAILED':
+      return s.scanner === 'running' ? { ...s, scanner: 'failed' } : s
+    case 'SCANNER_RESET':
+      return s.scanner === 'running' ? s : { ...s, scanner: 'idle' }
+    default: return s
+  }
+}
+
+// Per-OS installer downloads (served by the backend allowlist). The
+// user also downloads full_scanner.py into the same folder; the
+// installer copies it to a per-user folder (no admin) and creates a
+// start shortcut/script.
+export const AGENT_INSTALLERS = {
+  windows: { file: 'install-agent-windows.bat', label: 'Windows installer (.bat)',
+    installDir: '%LOCALAPPDATA%\\LaptopLongevityAgent' },
+  linux: { file: 'install-agent-linux.sh', label: 'Linux installer (.sh)',
+    installDir: '~/.local/share/laptop-longevity-agent' },
+  macos: { file: 'install-agent-macos.command', label: 'macOS installer (.command)',
+    installDir: '~/Library/Application Support/LaptopLongevityAgent' },
+}
+export function installerForOs(osName) {
+  const os = /windows/i.test(osName || '') ? 'windows'
+    : /mac/i.test(osName || '') ? 'macos' : 'linux'
+  return { os, ...AGENT_INSTALLERS[os] }
+}
+
+// Full Scanner scan: token is single-use for the scan (diagnostics run
+// first with the same token, then this consumes it).
+export async function connectFullScanner(token, { fetchImpl = globalThis.fetch, signal } = {}) {
+  const res = await fetchImpl(`${LOCAL_AGENT_BASE}/scan`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Pairing-Token': token },
     body: '{}',
+    signal,
   })
   if (res.status === 401) throw new Error('Invalid pairing token')
   if (!res.ok) throw new Error('Scanner connection failed')
@@ -308,4 +435,101 @@ export async function uploadFullScanReport(report) {
   })
   if (!res.ok) throw new Error('Upload failed')
   return res.json()
+}
+
+// Permission-based diagnostics: website sends only a category ID +
+// approval; the local agent owns the fixed allowlist. These strings are
+// the EXACT allowlisted commands shown in the permission panel (kept in
+// sync with DIAGNOSTICS in scanner_downloads/full_scanner.py by tests).
+export const DIAGNOSTIC_CATEGORIES = [
+  { id: 'system', label: 'System (manufacturer, model, OS, uptime)' },
+  { id: 'cpu', label: 'CPU (model, cores, threads, load)' },
+  { id: 'ram', label: 'RAM' },
+  { id: 'gpu', label: 'GPU' },
+  { id: 'storage', label: 'Storage' },
+  { id: 'smart', label: 'Disk SMART / wear' },
+  { id: 'battery', label: 'Battery' },
+  { id: 'temps', label: 'Temperatures' },
+]
+const PS = 'powershell -NoProfile -NonInteractive -Command '
+export const DIAGNOSTIC_COMMANDS = {
+  linux: {
+    system: 'uname -srm\nuptime -p\ncat /sys/class/dmi/id/sys_vendor\ncat /sys/class/dmi/id/product_name',
+    cpu: 'lscpu\ncat /proc/loadavg',
+    ram: 'free -h',
+    gpu: 'lspci',
+    storage: 'df -h /\nlsblk -d -o NAME,SIZE,TYPE,ROTA,MODEL',
+    smart: 'smartctl --scan',
+    battery: 'upower -e',
+    temps: 'sensors',
+  },
+  windows: {
+    system: `${PS}Get-CimInstance Win32_ComputerSystem | Select-Object Manufacturer,Model | Format-List\n${PS}Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,LastBootUpTime | Format-List`,
+    cpu: `${PS}Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors,LoadPercentage | Format-List`,
+    ram: `${PS}Get-CimInstance Win32_PhysicalMemory | Select-Object Capacity,Speed,Manufacturer | Format-List`,
+    gpu: `${PS}Get-CimInstance Win32_VideoController | Select-Object Name,AdapterRAM,DriverVersion | Format-List`,
+    storage: `${PS}Get-PhysicalDisk | Select-Object FriendlyName,MediaType,Size,HealthStatus | Format-List`,
+    smart: `${PS}Get-CimInstance -Namespace root/wmi -Class MSStorageDriver_FailurePredictStatus | Select-Object PredictFailure,Reason | Format-List\n${PS}Get-PhysicalDisk | Get-StorageReliabilityCounter | Select-Object Wear,PowerOnHours,Temperature | Format-List`,
+    battery: `${PS}Get-CimInstance Win32_Battery | Select-Object Name,EstimatedChargeRemaining,BatteryStatus | Format-List`,
+    temps: `${PS}Get-CimInstance -Namespace root/wmi -Class MSAcpi_ThermalZoneTemperature | Select-Object CurrentTemperature | Format-List`,
+  },
+  macos: {
+    system: 'sw_vers\nsysctl -n hw.model\nuptime',
+    cpu: 'sysctl -n machdep.cpu.brand_string\nsysctl -n hw.physicalcpu\nsysctl -n hw.logicalcpu\nsysctl -n vm.loadavg',
+    ram: 'vm_stat\nsysctl -n hw.memsize',
+    gpu: 'system_profiler SPDisplaysDataType',
+    storage: 'df -h /',
+    smart: 'system_profiler SPStorageDataType',
+    battery: 'system_profiler SPPowerDataType',
+    temps: 'pmset -g therm',
+  },
+}
+
+export async function runDiagnostic(token, id, approved,
+  { fetchImpl = globalThis.fetch, signal } = {}) {
+  if (approved !== true) return { status: 'permission-denied', id }
+  const res = await fetchImpl(`${LOCAL_AGENT_BASE}/diagnostic`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Pairing-Token': token },
+    body: JSON.stringify({ id, approved: true }),
+    signal,
+  })
+  if (res.status === 401) {
+    const err = new Error('Invalid pairing token')
+    err.code = 'invalid-token'
+    throw err
+  }
+  return res.json()
+}
+
+// One-click flow: run every category sequentially (visible progress via
+// onProgress), continuing past unavailable/permission-denied categories
+// so one missing tool never hides the rest. Throws only on a bad token
+// or an unreachable agent. Raw outputs stay in the page: they are never
+// saved into the report or uploaded.
+export async function runAllDiagnostics(token,
+  { onProgress, fetchImpl = globalThis.fetch, signal } = {}) {
+  const results = []
+  for (const { id } of DIAGNOSTIC_CATEGORIES) {
+    onProgress?.(id, 'running', null)
+    const result = await runDiagnostic(token, id, true, { fetchImpl, signal })
+    results.push(result)
+    onProgress?.(id, result.status, result)
+  }
+  return results
+}
+
+// Revoke: stop the agent itself (best effort). The owner's token may
+// shut it down even after the scan consumed it for reading.
+export async function shutdownAgent(token, { fetchImpl = globalThis.fetch } = {}) {
+  try {
+    const res = await fetchImpl(`${LOCAL_AGENT_BASE}/shutdown`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Pairing-Token': token },
+      body: '{}',
+    })
+    return res.ok
+  } catch {
+    return false
+  }
 }

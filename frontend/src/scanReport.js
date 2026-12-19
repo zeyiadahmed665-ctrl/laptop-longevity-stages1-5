@@ -25,7 +25,11 @@ export const SCAN_SCHEMA = 'll-scan-v1'
 const clamp = (v, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, v))
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 // Stable display value: unknown placeholders are never a card value.
-export const cleanValue = (v) => (!v || /^(غير معروف|غير متاح|unknown|unavailable)$/i.test(String(v).trim()) ? null : v)
+export const cleanValue = (v) => (typeof v !== 'string' || !v.trim() || /^(غير معروف|غير متاح|unknown|unavailable)$/i.test(v.trim()) ? null : v)
+// Only primitives may ever reach React children (React error #31 guard).
+export const primitiveValue = (v) => (typeof v === 'string' && v.trim() ? v
+  : typeof v === 'number' && Number.isFinite(v) ? v : null)
+const strOrNull = (v) => (typeof v === 'string' && v.trim() ? v : null)
 export const coresValue = (n, lang) => n ? (lang==='ar' ? `${n} أنوية` : `${n} cores`) : null
 
 export function statusOf(score) {
@@ -299,10 +303,10 @@ export function normalizeAnalysis(rep, scannedAt) {
   }
   if (components.cpu.tempC == null) { components.cpu.score = null; components.cpu.status = 'unavailable' }
   const out = finish({
-    kind: 'local-agent', scannedAt, device: { os: rep.device || null },
+    kind: 'local-agent', scannedAt, device: { os: null, model: strOrNull(rep.device) },
     components,
     fields: (rep.evidence || []).map((e) => ({
-      key: e.k, value: e.v, kind: e.real ? 'measured' : 'estimated', note: e.src || undefined,
+      key: strOrNull(e.k) || 'field', value: primitiveValue(e.v), kind: e.real ? 'measured' : 'estimated', note: strOrNull(e.src) || undefined,
     })),
     unavailable: [], unavailableReasons: {}, raw: rep,
   })
@@ -336,7 +340,20 @@ export function normalizeScan(payload, kind, scannedAt) {
       st.capacityWarning = st.freePct != null && st.freePct < 10
     }
     const health = computeHealth(components)
-    return { ...payload, components, health, score: health.score, status: health.status }
+    const fields = (Array.isArray(payload.fields) ? payload.fields : []).map((f) => ({
+      key: strOrNull(f?.key) || 'field', value: primitiveValue(f?.value),
+      kind: ['measured', 'estimated', 'unavailable'].includes(f?.kind) ? f.kind : 'unavailable',
+      note: strOrNull(f?.note) || undefined }))
+    const bilingual = (list) => (Array.isArray(list) ? list : [])
+      .map((i) => ({ sev: strOrNull(i?.sev) || 'info', en: strOrNull(i?.en) || '', ar: strOrNull(i?.ar) || '' }))
+      .filter((i) => i.en || i.ar)
+    return { ...payload, components, health, score: health.score, status: health.status,
+      fields, insights: bilingual(payload.insights), recommendations: bilingual(payload.recommendations),
+      confidence: ['low', 'medium', 'high'].includes(payload.confidence) ? payload.confidence : 'low',
+      measuredPct: num(payload.measuredPct),
+      device: { os: strOrNull(payload.device?.os), osRelease: strOrNull(payload.device?.osRelease),
+        arch: strOrNull(payload.device?.arch), model: strOrNull(payload.device?.model) },
+      unavailable: (Array.isArray(payload.unavailable) ? payload.unavailable : []).filter((u) => typeof u === 'string') }
   }
   if (kind === 'full-scanner' || payload.scanner === 'laptop-longevity-full-scanner') {
     return normalizeFullScanner(payload, scannedAt)
@@ -382,16 +399,16 @@ export function hardwareRows(scan) {
   const how = browser
     ? { en: 'Download & run the Full Scanner below to read it', ar: 'نزّل وشغّل الفاحص الكامل تحت عشان يقرأها' }
     : { en: 'Run the Full Scanner on this device to read it', ar: 'شغّل الفاحص الكامل على الجهاز ده عشان يقرأها' }
-  const row = (en, ar, value, kind, reasonEn, reasonAr) => ({
-    label: { en, ar }, value: value ?? null,
+  const row = (en, ar, rawValue, kind, reasonEn, reasonAr) => { const value = primitiveValue(rawValue); return ({
+    label: { en, ar }, value,
     kind: value != null ? (kind || 'measured') : 'unavailable',
     reason: value != null ? null : { en: reasonEn, ar: reasonAr }, how: value != null ? null : how,
-  })
+  }) }
   const gpu = c.gpu?.gpus?.[0] || {}
   const disk = c.storage?.disk || raw.disk || {}
   return [
-    row('Operating system', 'نظام التشغيل', [d.os, d.osRelease].filter(Boolean).join(' ') || raw.os || null, 'measured', 'OS not reported', 'النظام لم يُبلَّغ'),
-    row('Device model', 'موديل الجهاز', d.model || raw.model || null, 'measured', 'Device model not reported by this scan', 'موديل الجهاز لم يظهر في الفحص ده'),
+    row('Operating system', 'نظام التشغيل', [strOrNull(d.os), strOrNull(d.osRelease)].filter(Boolean).join(' ') || strOrNull(raw.os) || null, 'measured', 'OS not reported', 'النظام لم يُبلَّغ'),
+    row('Device model', 'موديل الجهاز', strOrNull(d.model) || strOrNull(raw.model) || null, 'measured', 'Device model not reported by this scan', 'موديل الجهاز لم يظهر في الفحص ده'),
     row('CPU model', 'موديل المعالج', c.cpu?.model || (browser ? null : cleanValue(c.cpu?.value)), 'measured',
       browser ? 'Browsers cannot read the CPU model name' : 'CPU model not reported by this scan',
       browser ? 'المتصفح لا يستطيع قراءة اسم موديل المعالج' : 'موديل المعالج لم يظهر في الفحص ده'),

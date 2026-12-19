@@ -803,6 +803,12 @@ _SCANNER_FILES = {
     "full-scanner-linux.sh": "application/x-sh",
     "full-scanner-windows.bat": "application/octet-stream",
     "full-scanner-macos.command": "application/x-sh",
+    # One-click local agent installers (per-user, no admin; the user
+    # downloads full_scanner.py into the same folder and runs the
+    # installer themselves -- nothing runs silently from the website).
+    "install-agent-linux.sh": "application/x-sh",
+    "install-agent-windows.bat": "application/octet-stream",
+    "install-agent-macos.command": "application/x-sh",
 }
 
 

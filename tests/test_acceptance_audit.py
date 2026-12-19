@@ -56,8 +56,14 @@ def test_health_and_unknown_paths_leak_nothing():
     mod = _scanner(); srv, port = _serve(mod)
     try:
         st, _, data = _req(port, "GET", "/health", headers={"Origin": GOOD})
-        assert st == 200 and json.loads(data) == {
-            "ok": True, "scanner": "laptop-longevity-full-scanner"}
+        health = json.loads(data)
+        assert st == 200 and health["ok"] is True
+        assert health["scanner"] == "laptop-longevity-full-scanner"
+        # Version + capabilities only: no hardware data, no token.
+        assert set(health) == {"ok", "scanner", "agent", "version",
+                               "capabilities", "diagnostic_categories",
+                               "pairing_required", "idle_timeout_seconds"}
+        assert mod.TOKEN.encode() not in data
         for path in ("/", "/scan", "/etc/passwd", "/health/../scan"):
             st, _, data = _req(port, "GET", path, headers={"Origin": GOOD})
             assert st == 404, path
