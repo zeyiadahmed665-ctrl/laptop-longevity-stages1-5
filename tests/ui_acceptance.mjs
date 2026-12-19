@@ -153,6 +153,17 @@ async function main() {
     await ev(s, `(document.body?.innerText||'').toLowerCase().includes('saved')`)
   check('saved report restored after reopen', () => assert.ok(restored))
 
+  // One-click local agent card: truthful disconnected state + installer
+  // download for the detected OS (no agent is running in this test).
+  const oneClick = await waitText(s, 'One-Click Local Agent')
+  check('one-click agent card renders', () => assert.ok(oneClick))
+  const agentChip = await waitText(s, 'Disconnected')
+  check('agent state disconnected when not running', () => assert.ok(agentChip))
+  const installerHref = await ev(s, `[...document.querySelectorAll('a')]
+    .map(a => a.getAttribute('href')).find(h => h && h.includes('install-agent-')) || ''`)
+  check('OS installer download offered', () =>
+    assert.ok(installerHref.includes('/download/install-agent-'), installerHref))
+
   // AR/EN + RTL/LTR.
   assert.ok(await clickText(s, 'AR'))
   await sleep(400)

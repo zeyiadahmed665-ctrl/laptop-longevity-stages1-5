@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import { useLang } from '../i18n.jsx'
 import { Cpu, MemoryStick, HardDrive, BatteryCharging, ShieldCheck, Zap, Download, Link2, CheckCircle2, Loader2, Circle, CircleSlash, XCircle, History, Trash2, UploadCloud } from 'lucide-react'
-import { runHardwareScan, runBrowserScan, detectVisitor, startSecurityScan, securityStatus, connectFullScanner, uploadFullScanReport, runDiagnostic, DIAGNOSTIC_COMMANDS } from '../api.js'
+import { runHardwareScan, runBrowserScan, detectVisitor, startSecurityScan, securityStatus, connectFullScanner, uploadFullScanReport, runDiagnostic, DIAGNOSTIC_COMMANDS, DIAGNOSTIC_CATEGORIES, AGENT_INSTALLERS, detectLocalAgent, detectCloudStatus, installerForOs, initialAgentState, nextAgentState, runAllDiagnostics, shutdownAgent } from '../api.js'
 import { reportStore } from '../reportsDb.js'
 import { normalizeScan, saveScan, latestScan } from '../scanReport.js'
 import { statusStyle } from '../status.js'
@@ -56,6 +56,78 @@ export default function FullScan() {
   const [diagApproved, setDiagApproved] = useState(false)
   const [diagResult, setDiagResult] = useState(null)
   const diagOs = /Windows/i.test(visitor?.visitor_os || '') ? 'windows' : /macOS/i.test(visitor?.visitor_os || '') ? 'macos' : 'linux'
+  const installer = installerForOs(visitor?.visitor_os || '')
+  // One-click local agent state machine: cloud/agent/permission/scanner.
+  const [agentState, dispatchAgent] = useReducer(nextAgentState, initialAgentState)
+  const [agentInfo, setAgentInfo] = useState(null)
+  const [showPermission, setShowPermission] = useState(false)
+  const [diagProgress, setDiagProgress] = useState({})
+  const [agentError, setAgentError] = useState(null)
+  const [agentNote, setAgentNote] = useState(null)
+  const abortRef = useRef(null)
+
+  async function refreshAgentStatus() {
+    const [cloud, agent] = await Promise.all([detectCloudStatus(), detectLocalAgent()])
+    dispatchAgent({ type: cloud.status === 'online' ? 'CLOUD_ONLINE' : 'CLOUD_OFFLINE' })
+    setAgentInfo(agent.status === 'connected' ? agent : null)
+    dispatchAgent({ type: agent.status === 'connected' ? 'AGENT_CONNECTED' : 'AGENT_DISCONNECTED' })
+    return agent
+  }
+
+  // Approve: run every diagnostic category sequentially with visible
+  // progress, then the full scan; the canonical saved scan is what
+  // Dashboard / Health Report / Byte read. Diagnostic raw output is
+  // shown here only -- never saved into the report or uploaded.
+  async function approveDiagnostics() {
+    setAgentError(null); setAgentNote(null)
+    if (!token.trim()) {
+      setAgentError(t('Paste the pairing token printed in the agent window first.'))
+      return
+    }
+    dispatchAgent({ type: 'PERMISSION_REQUESTED' })
+    dispatchAgent({ type: 'PERMISSION_APPROVED' })
+    dispatchAgent({ type: 'SCANNER_STARTED' })
+    setDiagProgress({})
+    const controller = new AbortController()
+    abortRef.current = controller
+    try {
+      await runAllDiagnostics(token.trim(), {
+        signal: controller.signal,
+        onProgress: (id, status, result) =>
+          setDiagProgress((prev) => ({ ...prev, [id]: { status, result } })),
+      })
+      const report = await connectFullScanner(token.trim(), { signal: controller.signal })
+      setFullReport(report); setUploaded(null); setUploadConsent(false)
+      setScannerState('done')
+      setResult(await saveLocal('full-scanner', report))
+      dispatchAgent({ type: 'SCANNER_COMPLETED' })
+      setAgentNote(t('Diagnostics and scan completed. Your report is saved on this device and shown on Dashboard and Health Report.'))
+    } catch (e) {
+      dispatchAgent({ type: 'SCANNER_FAILED' })
+      if (e.name === 'AbortError') {
+        setAgentError(t('Stopped: permission was revoked.'))
+      } else if (e.message === 'Invalid pairing token') {
+        setAgentError(t('Invalid pairing token. Copy it exactly from the agent window (it expires in 10 minutes; restart the agent for a new one).'))
+      } else {
+        dispatchAgent({ type: 'AGENT_DISCONNECTED' })
+        setAgentError(t('Could not reach the agent. Make sure it is still running, then press Recheck.'))
+      }
+    } finally {
+      abortRef.current = null
+    }
+  }
+
+  // Revoke: cancel anything in flight and stop the agent itself.
+  async function revokeDiagnostics() {
+    abortRef.current?.abort()
+    dispatchAgent({ type: 'PERMISSION_REVOKED' })
+    setShowPermission(false)
+    const stopped = token.trim() ? await shutdownAgent(token.trim()) : false
+    setAgentNote(stopped
+      ? t('Permission revoked and the agent was stopped.')
+      : t('Permission revoked in this page. The agent also exits by itself after 15 idle minutes.'))
+    if (stopped) { setAgentInfo(null); dispatchAgent({ type: 'AGENT_DISCONNECTED' }) }
+  }
 
   async function refreshSaved() {
     try { setSaved(await reportStore().list()) } catch { setSaved([]) }
@@ -63,6 +135,7 @@ export default function FullScan() {
 
   useEffect(() => {
     detectVisitor().then(setVisitor).catch(() => {})
+    refreshAgentStatus().catch(() => {})
     refreshSaved() // restore previous local reports after reopening the site
     // Restore the SAME latest canonical scan Dashboard/Health Report show.
     latestScan().then((latest) => {
@@ -219,6 +292,140 @@ export default function FullScan() {
           {' · '}{t('we scan this device, never the server')}
         </p>
       )}
+
+      <div className="card mt-7 p-6">
+        <h2 className="flex items-center gap-2 text-[18px] font-semibold">
+          <Zap size={19} className="text-sky-400" /> {t('One-Click Local Agent')}
+        </h2>
+        <p className="mt-1 text-[14px] text-slate-400">
+          {t('Install the small local agent once, start it from its shortcut, then approve diagnostics here. No terminal, no admin, nothing uploaded. The agent listens only on 127.0.0.1, prints a pairing token, and exits by itself after 15 idle minutes.')}
+        </p>
+        <div className="mt-4 flex flex-wrap gap-2 text-[12.5px] font-semibold">
+          <span className="rounded-full border border-slate-600 px-3 py-1">
+            {t('Cloud')}: {t(agentState.cloud === 'online' ? 'Online' : agentState.cloud === 'offline' ? 'Offline' : 'Checking…')}
+          </span>
+          <span className="rounded-full border border-slate-600 px-3 py-1">
+            {t('Agent')}: {t(agentState.agent === 'connected' ? 'Connected' : agentState.agent === 'disconnected' ? 'Disconnected' : 'Checking…')}
+            {agentInfo?.version ? ` · v${agentInfo.version}` : ''}
+          </span>
+          <span className="rounded-full border border-slate-600 px-3 py-1">
+            {t('Permission')}: {t(agentState.permission === 'approved' ? 'Approved' : agentState.permission === 'denied' ? 'Denied' : 'Pending')}
+          </span>
+          <span className="rounded-full border border-slate-600 px-3 py-1">
+            {t('Scanner')}: {t(agentState.scanner === 'running' ? 'Running' : agentState.scanner === 'completed' ? 'Completed' : agentState.scanner === 'failed' ? 'Failed' : 'Idle')}
+          </span>
+          <button onClick={refreshAgentStatus} className="rounded-full border border-slate-600 px-3 py-1 text-sky-300 hover:bg-white/5">
+            {t('Recheck')}
+          </button>
+        </div>
+
+        {agentState.agent === 'disconnected' && (
+          <div className="mt-4">
+            <p className="text-[14px] text-amber-200">
+              {t('Agent not detected on this device. Download the installer for your system plus the agent script into the same folder, then run the installer — it installs per-user (no admin) and creates a start shortcut.')}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-3">
+              <a href={`/download/${installer.file}`} download
+                className="flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-[14.5px] font-semibold text-white hover:bg-emerald-500">
+                <Download size={17} /> {t(installer.label)}
+              </a>
+              <a href="/download/full_scanner.py" download
+                className="flex items-center gap-2 rounded-lg border border-slate-600 px-5 py-2.5 text-[14.5px] font-semibold text-slate-200 hover:bg-white/5">
+                <Download size={17} /> {t('Agent script (full_scanner.py)')}
+              </a>
+              {Object.values(AGENT_INSTALLERS).filter((i) => i.file !== installer.file).map((i) => (
+                <a key={i.file} href={`/download/${i.file}`} download
+                  className="flex items-center gap-2 rounded-lg border border-slate-700 px-4 py-2.5 text-[13.5px] font-semibold text-slate-400 hover:bg-white/5">
+                  <Download size={15} /> {t(i.label)}
+                </a>
+              ))}
+            </div>
+            <ol className="mt-4 list-decimal space-y-1 ps-5 text-[13.5px] text-slate-400">
+              <li>{t('Put the installer and full_scanner.py in the same folder.')}</li>
+              <li>{t('Run the installer (Windows/macOS: double-click · Linux: sh install-agent-linux.sh). It copies the agent to')} <code dir="ltr">{installer.installDir}</code> {t('and creates a start shortcut. No admin needed.')}</li>
+              <li>{t('Start the agent from its shortcut, then press Recheck above.')}</li>
+              <li>{t('Paste the pairing token printed in the agent window and approve diagnostics.')}</li>
+            </ol>
+          </div>
+        )}
+
+        {agentState.agent === 'connected' && (
+          <div className="mt-4">
+            <label className="text-[13.5px] text-slate-300">
+              {t('Pairing token (printed in the agent window — required for diagnostics, scan and shutdown; the health check needs none)')}
+            </label>
+            <input value={token} onChange={(e) => setToken(e.target.value)} placeholder={t('Pairing token')}
+              className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-[14px] text-white" />
+            <div className="mt-3 flex flex-wrap gap-3">
+              <button onClick={() => { dispatchAgent({ type: 'PERMISSION_REQUESTED' }); setShowPermission(true); setAgentError(null) }}
+                disabled={agentState.scanner === 'running'}
+                className="flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 text-[15px] font-semibold text-white hover:bg-blue-500 disabled:opacity-50">
+                <ShieldCheck size={18} /> {t('Allow Device Diagnostics')}
+              </button>
+              {agentState.permission === 'approved' && (
+                <button onClick={revokeDiagnostics}
+                  className="rounded-lg border border-red-500/50 px-5 py-3 text-[14.5px] font-semibold text-red-300 hover:bg-red-500/10">
+                  {t('Revoke permission & stop agent')}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {showPermission && agentState.agent === 'connected' && (
+          <div className="mt-5 rounded-lg border border-amber-500/40 bg-amber-500/5 p-5">
+            <h3 className="font-semibold">{t('Permission: read-only device diagnostics')}</h3>
+            <p className="mt-1 text-[13.5px] text-slate-300">
+              {t('Approving runs exactly these allowlisted read-only commands on your device, one category at a time, then the full hardware scan. No admin, no personal files, no serial numbers or hostnames. Diagnostic output stays in this page — it is not saved into your report and not uploaded. The scan report is saved locally and shown on Dashboard and Health Report.')}
+            </p>
+            <ul className="mt-3 space-y-3">
+              {DIAGNOSTIC_CATEGORIES.map(({ id, label }) => (
+                <li key={id}>
+                  <div className="text-[13.5px] font-medium text-slate-200">{t(label)}</div>
+                  <code className="mt-1 block whitespace-pre-wrap rounded bg-slate-900 px-3 py-2 text-[12.5px] text-amber-200" dir="ltr">
+                    {DIAGNOSTIC_COMMANDS[diagOs][id]}
+                  </code>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-4 flex flex-wrap gap-3">
+              <button onClick={approveDiagnostics} disabled={agentState.scanner === 'running'}
+                className="rounded-lg bg-emerald-600 px-6 py-2.5 text-[14.5px] font-semibold text-white hover:bg-emerald-500 disabled:opacity-50">
+                {agentState.scanner === 'running' ? t('Running…') : t('Approve & run all diagnostics + scan')}
+              </button>
+              <button onClick={() => { dispatchAgent({ type: 'PERMISSION_DENIED' }); setShowPermission(false) }}
+                disabled={agentState.scanner === 'running'}
+                className="rounded-lg border border-slate-600 px-5 py-2.5 text-[14.5px] font-semibold text-slate-200 hover:bg-white/5 disabled:opacity-50">
+                {t('Reject')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {Object.keys(diagProgress).length > 0 && (
+          <ul className="mt-5 space-y-2">
+            {DIAGNOSTIC_CATEGORIES.map(({ id, label }) => {
+              const p = diagProgress[id]
+              if (!p) return null
+              return (
+                <li key={id} className="rounded-lg border border-slate-700/60 px-4 py-2.5 text-[13.5px]">
+                  <span className="font-medium text-slate-200">{t(label)}</span>
+                  {' · '}<b>{t(p.status)}</b>
+                  {p.result?.detail && <span className="text-slate-400"> — {p.result.detail}</span>}
+                  {p.result?.output && (
+                    <details className="mt-1">
+                      <summary className="cursor-pointer text-sky-400">{t('Output (stays on this device)')}</summary>
+                      <pre className="mt-2 max-h-56 overflow-auto rounded bg-slate-900 p-3 text-[12px] text-slate-200" dir="ltr">{p.result.output}</pre>
+                    </details>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        )}
+        {agentError && <p className="mt-3 text-[14px] text-red-300">{agentError}</p>}
+        {agentNote && <p className="mt-3 text-[14px] text-emerald-300">{agentNote}</p>}
+      </div>
 
       <div className="card mt-7 p-6">
         <div className="flex flex-col gap-1">

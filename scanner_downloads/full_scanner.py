@@ -14,7 +14,7 @@ a reason -- nothing is invented. Windows/macOS paths are written from the
 same collectors logic but must be verified on real machines.
 """
 import argparse, base64, hmac, json, os, platform, plistlib, re, secrets
-import shlex, shutil, subprocess, sys, threading, time
+import shlex, shutil, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ALLOWED_ORIGINS = {
@@ -23,6 +23,10 @@ ALLOWED_ORIGINS = {
 }
 LOCAL_ORIGIN_RE = re.compile(r"^https?://(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$")
 TOKEN_TTL_SECONDS = 600  # pairing token expires 10 minutes after launch
+AGENT_VERSION = "2.1"
+AGENT_NAME = "laptop-longevity-local-agent"
+IDLE_TIMEOUT_SECONDS = 900  # auto-exit after 15 min without authenticated activity
+CAPABILITIES = ["scan", "diagnostics", "shutdown"]
 
 
 class PairingToken:
@@ -53,6 +57,14 @@ class PairingToken:
             self._used = True
             return True, ""
 
+
+    def verify_for_shutdown(self, candidate):
+        """Shutdown only: the owner's token may stop the agent even after
+        the single scan consumed it (stopping is not reading data)."""
+        with self._lock:
+            if not candidate or not hmac.compare_digest(candidate, self.value):
+                return False, "invalid pairing token"
+            return True, ""
 
     def verify(self, candidate):
         with self._lock:
@@ -615,7 +627,7 @@ def collect():
     """Hardware summary only: no files, no serials, no usernames/hostnames."""
     disk_usage = shutil.disk_usage(os.path.expanduser("~"))
     out = {
-        "scanner": "laptop-longevity-full-scanner", "version": "2.0",
+        "scanner": "laptop-longevity-full-scanner", "version": AGENT_VERSION,
         "os": platform.system(), "os_release": platform.release()[:60],
         "arch": platform.machine()[:20], "model": None,
         "cpu_model": None, "cpu_cores_logical": os.cpu_count(),
@@ -701,54 +713,204 @@ def origin_allowed(origin):
 
 
 # ── Permission-based diagnostics: strict allowlist, read-only ──────────
-# The website can only send a diagnostic ID + explicit approval. It can
-# never send a command. Fixed argv per OS, shell=False, no chaining, no
-# admin, no personal files, 10s timeout, 32KB output cap, local log only.
+# The website can only send a diagnostic category ID + explicit approval.
+# It can never send a command. Fixed argv lists per OS, shell=False, no
+# chaining, no admin/sudo, no personal files, no serials/hostnames/
+# usernames, 10s timeout per command, 32KB total output cap, local log.
+# Each category is a list of fixed commands run sequentially; the exact
+# commands are shown in the website permission panel before approval.
+def _ps(script):
+    return ["powershell", "-NoProfile", "-NonInteractive", "-Command", script]
+
+DIAGNOSTIC_CATEGORIES = ["system", "cpu", "ram", "gpu",
+                         "storage", "smart", "battery", "temps"]
+DIAGNOSTIC_ALIASES = {"os": "system", "memory": "ram", "disk": "storage"}
+
 DIAGNOSTICS = {
   "linux": {
-    "cpu": ["lscpu"], "memory": ["free", "-h"], "disk": ["df", "-h", "/"],
-    "battery": ["upower", "-e"], "gpu": ["lspci"], "os": ["uname", "-a"]},
+    "system": [["uname", "-srm"], ["uptime", "-p"],
+               ["cat", "/sys/class/dmi/id/sys_vendor"],
+               ["cat", "/sys/class/dmi/id/product_name"]],
+    "cpu": [["lscpu"], ["cat", "/proc/loadavg"]],
+    "ram": [["free", "-h"]],
+    "gpu": [["lspci"]],
+    "storage": [["df", "-h", "/"],
+                ["lsblk", "-d", "-o", "NAME,SIZE,TYPE,ROTA,MODEL"]],
+    "smart": [["smartctl", "--scan"]],
+    "battery": [["upower", "-e"]],
+    "temps": [["sensors"]],
+  },
   "windows": {
-    "cpu": ["powershell", "-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors | Format-List"],
-    "memory": ["powershell", "-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_PhysicalMemory | Select-Object Capacity,Speed,Manufacturer | Format-List"],
-    "disk": ["powershell", "-NoProfile", "-NonInteractive", "-Command", "Get-PhysicalDisk | Select-Object FriendlyName,MediaType,Size,HealthStatus | Format-List"],
-    "battery": ["powershell", "-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Battery | Select-Object Name,EstimatedChargeRemaining,BatteryStatus | Format-List"],
-    "gpu": ["powershell", "-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_VideoController | Select-Object Name,AdapterRAM,DriverVersion | Format-List"],
-    "os": ["powershell", "-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,OSArchitecture | Format-List"]},
+    "system": [_ps("Get-CimInstance Win32_ComputerSystem | Select-Object Manufacturer,Model | Format-List"),
+               _ps("Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,LastBootUpTime | Format-List")],
+    "cpu": [_ps("Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors,LoadPercentage | Format-List")],
+    "ram": [_ps("Get-CimInstance Win32_PhysicalMemory | Select-Object Capacity,Speed,Manufacturer | Format-List")],
+    "gpu": [_ps("Get-CimInstance Win32_VideoController | Select-Object Name,AdapterRAM,DriverVersion | Format-List")],
+    "storage": [_ps("Get-PhysicalDisk | Select-Object FriendlyName,MediaType,Size,HealthStatus | Format-List")],
+    "smart": [_ps("Get-CimInstance -Namespace root/wmi -Class MSStorageDriver_FailurePredictStatus | Select-Object PredictFailure,Reason | Format-List"),
+              _ps("Get-PhysicalDisk | Get-StorageReliabilityCounter | Select-Object Wear,PowerOnHours,Temperature | Format-List")],
+    "battery": [_ps("Get-CimInstance Win32_Battery | Select-Object Name,EstimatedChargeRemaining,BatteryStatus | Format-List")],
+    "temps": [_ps("Get-CimInstance -Namespace root/wmi -Class MSAcpi_ThermalZoneTemperature | Select-Object CurrentTemperature | Format-List")],
+  },
   "macos": {
-    "cpu": ["sysctl", "-n", "machdep.cpu.brand_string"], "memory": ["vm_stat"],
-    "disk": ["df", "-h", "/"], "battery": ["system_profiler", "SPPowerDataType"],
-    "gpu": ["system_profiler", "SPDisplaysDataType"], "os": ["sw_vers"]},
+    "system": [["sw_vers"], ["sysctl", "-n", "hw.model"], ["uptime"]],
+    "cpu": [["sysctl", "-n", "machdep.cpu.brand_string"],
+            ["sysctl", "-n", "hw.physicalcpu"],
+            ["sysctl", "-n", "hw.logicalcpu"],
+            ["sysctl", "-n", "vm.loadavg"]],
+    "ram": [["vm_stat"], ["sysctl", "-n", "hw.memsize"]],
+    "gpu": [["system_profiler", "SPDisplaysDataType"]],
+    "storage": [["df", "-h", "/"]],
+    "smart": [["system_profiler", "SPStorageDataType"]],
+    "battery": [["system_profiler", "SPPowerDataType"]],
+    "temps": [["pmset", "-g", "therm"]],
+  },
 }
 DIAG_LOG = []  # local only, never uploaded
+_PERMISSION_RE = re.compile(
+    r"permission denied|operation not permitted|access (is )?denied|"
+    r"requires? (root|administrator|admin|sudo)|not authorized", re.I)
+
 
 def _os_key():
     return {"linux": "linux", "windows": "windows", "darwin": "macos"}.get(platform.system().lower())
 
+
+def diagnostic_commands(diag_id, os_key=None):
+    """Fixed argv list for a category (aliases resolved), or None."""
+    canonical = DIAGNOSTIC_ALIASES.get(diag_id, diag_id)
+    return DIAGNOSTICS.get(os_key or _os_key() or "", {}).get(canonical)
+
+
 def run_diagnostic(diag_id, approved, runner=subprocess.run):
+    canonical = DIAGNOSTIC_ALIASES.get(diag_id, diag_id)
     if approved is not True:
-        return {"status": "permission-denied", "id": diag_id,
+        return {"status": "permission-denied", "id": canonical,
                 "detail": "explicit user approval required before execution"}
-    argv = DIAGNOSTICS.get(_os_key() or "", {}).get(diag_id)
-    if not argv:
-        return {"status": "unavailable", "id": diag_id,
+    commands = diagnostic_commands(canonical)
+    if not commands:
+        return {"status": "unavailable", "id": canonical,
                 "detail": "diagnostic not in allowlist for this OS"}
-    print(f"Diagnostic approved by user: {' '.join(argv)}")  # local log
-    DIAG_LOG.append({"id": diag_id, "command": " ".join(argv), "at": int(time.time())})
+    display = "\n".join(" ".join(argv) for argv in commands)
+    print(f"Diagnostic approved by user: {canonical}: {display}")  # local log
+    DIAG_LOG.append({"id": canonical, "command": display, "at": int(time.time())})
+    env = {"PATH": os.environ.get("PATH", "")}
+    for k in ("SystemRoot", "WINDIR"):  # PowerShell needs these on Windows
+        if os.environ.get(k):
+            env[k] = os.environ[k]
+    sections, failures = [], []
+    for argv in commands:
+        try:
+            r = runner(argv, shell=False, capture_output=True, text=True, timeout=10,
+                       cwd=os.path.expanduser("~"), env=env)
+        except FileNotFoundError:
+            failures.append(("unavailable", f"{argv[0]} is not installed on this device"))
+            continue
+        except subprocess.TimeoutExpired:
+            failures.append(("unavailable", f"{argv[0]} timed out after 10 seconds"))
+            continue
+        if r.returncode != 0:
+            detail = (r.stderr or r.stdout or "command failed").strip()[:500]
+            kind = "permission-denied" if _PERMISSION_RE.search(detail) else "unavailable"
+            failures.append((kind, detail))
+            continue
+        sections.append(f"$ {' '.join(argv)}\n{(r.stdout or '').strip()}")
+    if sections:
+        return {"status": "measured", "id": canonical, "command": display,
+                "output": "\n\n".join(sections)[:32768],
+                **({"detail": "; ".join(d for _, d in failures)[:500]} if failures else {})}
+    if failures and all(kind == "permission-denied" for kind, _ in failures):
+        return {"status": "permission-denied", "id": canonical, "command": display,
+                "detail": "; ".join(d for _, d in failures)[:500]}
+    return {"status": "unavailable", "id": canonical, "command": display,
+            "detail": "; ".join(d for _, d in failures)[:500] or "no output"}
+
+
+# ── Agent session lifecycle: idle auto-exit + tracked temp cleanup ──────
+class AgentSession:
+    """One local-agent session.
+
+    Owns a private temp directory (system temp, app-prefixed) and tracks
+    every path created inside it; cleanup removes only tracked paths and
+    that directory, never anything outside it. Idle = no authenticated
+    activity (diagnostic/scan/shutdown); unauthenticated /health probes
+    deliberately do not reset the idle clock.
+    """
+
+    def __init__(self, idle_timeout=IDLE_TIMEOUT_SECONDS, clock=time.monotonic):
+        self.idle_timeout = idle_timeout
+        self._clock = clock
+        self._last_activity = clock()
+        self._lock = threading.Lock()
+        self.temp_dir = tempfile.mkdtemp(prefix="laptop-longevity-agent-")
+        self._tracked = []
+
+    def touch(self):
+        with self._lock:
+            self._last_activity = self._clock()
+
+    def expired(self):
+        with self._lock:
+            return self._clock() - self._last_activity >= self.idle_timeout
+
+    def register_temp(self, path):
+        """Track a path for cleanup; refuse anything outside our temp dir."""
+        real = os.path.realpath(path)
+        if real != self.temp_dir and not real.startswith(self.temp_dir + os.sep):
+            raise ValueError("refusing to track a path outside the agent temp dir")
+        with self._lock:
+            self._tracked.append(real)
+        return real
+
+    def cleanup(self):
+        with self._lock:
+            tracked, self._tracked = self._tracked, []
+        for path in tracked:
+            try:
+                if os.path.isdir(path) and not os.path.islink(path):
+                    shutil.rmtree(path, ignore_errors=True)
+                elif os.path.lexists(path):
+                    os.remove(path)
+            except OSError:
+                pass
+        # Only ever remove our own prefixed temp directory.
+        if os.path.basename(self.temp_dir).startswith("laptop-longevity-agent-"):
+            shutil.rmtree(self.temp_dir, ignore_errors=True)
+
+
+SESSION = None  # created by main() / lazily by the handler
+
+
+def get_session():
+    global SESSION
+    if SESSION is None:
+        SESSION = AgentSession()
+    return SESSION
+
+
+def health_payload():
+    """Liveness only: version + capabilities, NO hardware data, no token."""
+    return {"ok": True, "scanner": "laptop-longevity-full-scanner",
+            "agent": AGENT_NAME, "version": AGENT_VERSION,
+            "capabilities": list(CAPABILITIES),
+            "diagnostic_categories": list(DIAGNOSTIC_CATEGORIES),
+            "pairing_required": True,
+            "idle_timeout_seconds": IDLE_TIMEOUT_SECONDS}
+
+
+def _shutdown_server(server):
     try:
-        r = runner(argv, shell=False, capture_output=True, text=True, timeout=10,
-                   cwd=os.path.expanduser("~"), env={"PATH": os.environ.get("PATH", "")})
-    except FileNotFoundError:
-        return {"status": "unavailable", "id": diag_id, "command": " ".join(argv),
-                "detail": "tool not installed on this device"}
-    except subprocess.TimeoutExpired:
-        return {"status": "unavailable", "id": diag_id, "command": " ".join(argv),
-                "detail": "timed out after 10 seconds"}
-    out = (r.stdout or "")[:32768]
-    if r.returncode != 0:
-        return {"status": "unavailable", "id": diag_id, "command": " ".join(argv),
-                "detail": (r.stderr or "command failed")[:500]}
-    return {"status": "measured", "id": diag_id, "command": " ".join(argv), "output": out}
+        get_session().cleanup()
+    finally:
+        server.shutdown()
+
+
+def idle_watchdog(server, session, poll_seconds=5):
+    while not session.expired():
+        time.sleep(min(poll_seconds, max(0.05, session.idle_timeout / 10)))
+    print("Idle timeout reached; agent exiting and cleaning up.")
+    _shutdown_server(server)
+
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):  # quiet; token never logged
@@ -789,15 +951,15 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         origin = self._guard()
         if origin is None: return
-        if self.path == "/health":  # no data, just liveness
-            self._send(200, {"ok": True, "scanner": "laptop-longevity-full-scanner"}, origin)
+        if self.path == "/health":  # no token, no hardware data, just liveness
+            self._send(200, health_payload(), origin)
         else:
             self._send(404, {"detail": "not found"}, origin)
 
     def do_POST(self):
         origin = self._guard()
         if origin is None: return
-        if self.path not in ("/scan", "/diagnostic"):
+        if self.path not in ("/scan", "/diagnostic", "/shutdown"):
             self._send(404, {"detail": "not found"}, origin); return
         # The website fetch always sends an Origin; requiring an allowed one
         # (not merely rejecting a disallowed one) blocks CSRF/simple-form and
@@ -823,10 +985,20 @@ class Handler(BaseHTTPRequestHandler):
                 json.loads(body)
             except ValueError:
                 self._send(400, {"detail": "invalid json"}, origin); return
+        if self.path == "/shutdown":
+            ok, reason = PAIRING.verify_for_shutdown(
+                self.headers.get("x-pairing-token") or "")
+            if not ok:
+                self._send(401, {"detail": reason}, origin); return
+            get_session().touch()
+            self._send(200, {"ok": True, "shutting_down": True}, origin)
+            threading.Timer(0.1, _shutdown_server, args=(self.server,)).start()
+            return
         if self.path == "/diagnostic":
             ok, reason = PAIRING.verify(self.headers.get("x-pairing-token") or "")
             if not ok:
                 self._send(401, {"detail": reason}, origin); return
+            get_session().touch()
             try: payload = json.loads(body or b"{}")
             except ValueError: payload = {}
             result = run_diagnostic(str(payload.get("id") or ""), payload.get("approved"))
@@ -834,13 +1006,17 @@ class Handler(BaseHTTPRequestHandler):
         ok, reason = PAIRING.consume(self.headers.get("x-pairing-token") or "")
         if not ok:
             self._send(401, {"detail": reason}, origin); return
+        get_session().touch()
         print("Scan requested from the website and approved by your token. Scanning…")
         self._send(200, collect(), origin)
 
 
 def main():
+    global SESSION
     ap = argparse.ArgumentParser(description="Laptop Longevity Full Scanner")
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--idle-timeout", type=int, default=IDLE_TIMEOUT_SECONDS,
+                    help="exit after this many seconds without authenticated activity")
     ap.add_argument("--self-test", action="store_true",
                     help="collect once, print fields + unavailable reasons, exit (no server, no upload)")
     args = ap.parse_args()
@@ -849,16 +1025,23 @@ def main():
         print(json.dumps(report, indent=2, ensure_ascii=False))
         print("Self-test only: no server started, nothing uploaded.", flush=True)
         return
+    SESSION = AgentSession(idle_timeout=max(1, args.idle_timeout))
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
-    print("Laptop Longevity Full Scanner is running on this computer only.", flush=True)
+    threading.Thread(target=idle_watchdog, args=(server, SESSION), daemon=True).start()
+    print("Laptop Longevity Local Agent is running on this computer only.", flush=True)
     print(f"Pairing token (paste it into the website): {TOKEN}", flush=True)
-    print(f"Token is single-use and expires in {TOKEN_TTL_SECONDS // 60} minutes. "
-          "Restart the scanner to get a new one.", flush=True)
+    print(f"Token is single-use for the scan and expires in {TOKEN_TTL_SECONDS // 60} minutes. "
+          "Restart the agent to get a new one.", flush=True)
+    print(f"The agent exits by itself after {SESSION.idle_timeout // 60} idle minutes, "
+          "when you revoke permission on the website, or with Ctrl+C.", flush=True)
     print("Nothing is uploaded by this program. Press Ctrl+C to stop.", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nStopped.")
+    finally:
+        SESSION.cleanup()
+        server.server_close()
 
 
 if __name__ == "__main__":
