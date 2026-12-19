@@ -134,7 +134,7 @@ const AR = {
   'Run a preliminary browser scan or download the Full Scanner for the complete report.':
     'شغّل فحص متصفح أوليًا أو نزّل الفاحص الكامل للتقرير الكامل.',
   'Your latest saved report': 'آخر تقرير محفوظ لك', 'is kept on this device.': 'محفوظ على هذا الجهاز.',
-  'Public website': 'الموقع العام', 'Local agent: disconnected (public website — Browser Scan and Full Scanner still work)': 'الوكيل المحلي: غير متصل (موقع عام — فحص المتصفح والفاحص الكامل يعملان)', 'Local agent: connected': 'الوكيل المحلي: متصل',
+  'Public website': 'الموقع العام', 'Scan history & trend (this device)': 'سجل الفحوصات والاتجاه (هذا الجهاز)', 'Export CSV': 'تصدير CSV', 'Local agent: disconnected (public website — Browser Scan and Full Scanner still work)': 'الوكيل المحلي: غير متصل (موقع عام — فحص المتصفح والفاحص الكامل يعملان)', 'Local agent: connected': 'الوكيل المحلي: متصل',
   'Language': 'اللغة', 'Saved reports on this device': 'التقارير المحفوظة على هذا الجهاز',
   'Delete all local reports': 'حذف كل التقارير المحلية',
   'All locally saved reports were deleted from this device.': 'تم حذف كل التقارير المحفوظة محليًا من هذا الجهاز.',

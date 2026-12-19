@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { useLang } from '../i18n.jsx'
 import { Download, Loader2, Lightbulb, Wrench } from 'lucide-react'
 import { fetchAnalysis, exportReport } from '../api.js'
-import { loadCurrentScan } from '../scanReport.js'
+import { loadCurrentScan, normalizeScan } from '../scanReport.js'
+import { reportStore } from '../reportsDb.js'
 import { statusStyle } from '../status.js'
 import HardwareRows from '../components/HardwareRows.jsx'
 
@@ -27,6 +28,18 @@ export default function HealthReport() {
   const { t, tb, lang } = useLang()
   const [state, setState] = useState({ status: 'loading' })
   const [exporting, setExporting] = useState(false)
+  const [history, setHistory] = useState([])
+  useEffect(() => { reportStore().list().then((rows) => setHistory(rows.map((r) => ({
+    id: r.id, kind: r.kind, createdAt: r.createdAt,
+    score: normalizeScan(r.payload, r.kind, r.createdAt)?.health?.score ?? null,
+  })))).catch(() => setHistory([])) }, [])
+  function exportCsv() {
+    const rows = [['date', 'kind', 'overall_health_score'],
+      ...history.map((h) => [new Date(h.createdAt).toISOString(), h.kind, h.score ?? ''])]
+    const blob = new Blob([rows.map((r) => r.join(',')).join('\n')], { type: 'text/csv' })
+    const url = URL.createObjectURL(blob); const a = document.createElement('a')
+    a.href = url; a.download = 'laptop-longevity-history.csv'; a.click(); URL.revokeObjectURL(url)
+  }
   const [exportMsg, setExportMsg] = useState(null)
 
   useEffect(() => {
@@ -199,6 +212,22 @@ export default function HealthReport() {
           </div>
 
           <HardwareRows scan={scan} />
+          <div className="card mt-5 p-6">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-[16px] font-semibold">{t('Scan history & trend (this device)')}</h2>
+              <button onClick={exportCsv} disabled={!history.length}
+                className="rounded-lg border border-[#2a4a75] px-3 py-1.5 text-[13px] disabled:opacity-50">{t('Export CSV')}</button>
+            </div>
+            {history.length ? (
+              <ul className="space-y-1.5 text-[13.5px] text-slate-300">
+                {history.map((h) => (
+                  <li key={h.id} className="flex flex-wrap gap-2">
+                    <span className="text-slate-400">{new Date(h.createdAt).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB')}</span>
+                    <span>{t(h.kind)}</span>
+                    <b>{h.score != null ? `${h.score}%` : t('Unavailable')}</b>
+                  </li>))}
+              </ul>) : <p className="text-[13.5px] text-slate-400">{t('No saved reports yet. Run a scan and it will be kept here.')}</p>}
+          </div>
           {(scan.fields || []).length > 0 && (
             <div className="card mt-5 p-6">
               <h2 className="mb-3 text-[16px] font-semibold">{t('Scan evidence')}</h2>
