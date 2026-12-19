@@ -134,7 +134,7 @@ const AR = {
   'Run a preliminary browser scan or download the Full Scanner for the complete report.':
     'شغّل فحص متصفح أوليًا أو نزّل الفاحص الكامل للتقرير الكامل.',
   'Your latest saved report': 'آخر تقرير محفوظ لك', 'is kept on this device.': 'محفوظ على هذا الجهاز.',
-  'Public website': 'الموقع العام',
+  'Public website': 'الموقع العام', 'Local agent: disconnected (public website — Browser Scan and Full Scanner still work)': 'الوكيل المحلي: غير متصل (موقع عام — فحص المتصفح والفاحص الكامل يعملان)', 'Local agent: connected': 'الوكيل المحلي: متصل',
   'Language': 'اللغة', 'Saved reports on this device': 'التقارير المحفوظة على هذا الجهاز',
   'Delete all local reports': 'حذف كل التقارير المحلية',
   'All locally saved reports were deleted from this device.': 'تم حذف كل التقارير المحفوظة محليًا من هذا الجهاز.',
@@ -214,9 +214,10 @@ export function LangProvider({ children }) {
     document.documentElement.lang = lang
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'
   }, [lang])
-  const t = (s) => (lang === 'ar' ? AR[s] || s : s)
+  const t = (s) => (typeof s !== 'string' ? '' : lang === 'ar' ? AR[s] || s : s)
   const tb = (text) => {
-    if (!text || lang === 'ar') return text
+    if (typeof text !== 'string' || !text) return ''
+    if (lang === 'ar') return text
     let out = String(text)
     for (const [ar, en] of BACKEND_EN) out = out.split(ar).join(en)
     return out
@@ -227,3 +228,4 @@ export function LangProvider({ children }) {
 export function useLang() {
   return useContext(LangContext)
 }
+

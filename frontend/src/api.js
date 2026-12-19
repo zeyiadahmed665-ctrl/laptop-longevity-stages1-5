@@ -8,14 +8,27 @@ import { reportStore } from './reportsDb.js'
 import { normalizeScan } from './scanReport.js'
 
 const LOCAL_AGENT = 'http://127.0.0.1:8000'
+// The old local agent (port 8000) is only probed when this page itself was
+// served locally. On the public HTTPS site, probing http://127.0.0.1:8000
+// is blocked by the browser (CORS/private-network) and spams the console;
+// public visitors use Browser Scan or the explicit Full Scanner (8765,
+// pairing token) instead. Never substitute the server's localhost.
+export function isLocalPage() {
+  return ['127.0.0.1', 'localhost', '::1'].includes(window.location.hostname)
+}
+export class LocalAgentDisconnected extends Error {
+  constructor() { super('Local agent disconnected'); this.code = 'local-agent-disconnected' }
+}
 async function agentFetch(path, opts) {
-  try {
-    const r = await fetch(path, opts)
-    if (r.ok) return r
-    throw new Error('cloud')
-  } catch {
-    return fetch(LOCAL_AGENT + path, opts)
-  }
+  const r = await fetch(path, opts).catch(() => null)
+  if (r?.ok) return r
+  if (!isLocalPage()) throw new LocalAgentDisconnected()
+  return fetch(LOCAL_AGENT + path, opts)
+}
+export async function localAgentStatus() {
+  if (!isLocalPage()) return 'disconnected'
+  try { const r = await fetch(LOCAL_AGENT + '/api/health'); return r.ok ? 'connected' : 'disconnected' }
+  catch { return 'disconnected' }
 }
 
 export async function fetchLocal() {
@@ -60,8 +73,7 @@ export async function detectVisitor() {
     gpu = [info.vendor, info.architecture, info.device].filter(Boolean).join(' ')
     if (!gpu) {
       const gl = document.createElement('canvas').getContext('webgl')
-      const ext = gl?.getExtension('WEBGL_debug_renderer_info')
-      gpu = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : ''
+      gpu = gl ? String(gl.getParameter(gl.RENDERER) || '') : ''
     }
   } catch { /* GPU info unavailable */ }
   let storage = {}
@@ -114,6 +126,7 @@ export async function runBrowserScan() {
 // Real one-click hardware scan: local agent when present on this device,
 // otherwise the preliminary browser scan of the visitor's device.
 export async function runHardwareScan() {
+  if (!isLocalPage()) return runBrowserScan() // public site: no 8000 probe
   try {
     const res = await agentFetch('/api/scan', { method: 'POST' })
     if (res.ok) return res.json()

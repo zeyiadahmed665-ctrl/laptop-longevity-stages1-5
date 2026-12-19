@@ -143,3 +143,29 @@ test('hardwareRows shows every field or unavailable with reason', async () => {
   assert.equal(cpu.value, null); assert.match(cpu.reason.ar, /المتصفح/); assert.match(cpu.how.ar, /الفاحص الكامل/)
   assert.ok(rows.every(r => r.value != null || (r.reason && r.how)))
 })
+
+import { hardwareRows } from '../frontend/src/scanReport.js'
+test('regression React #31: analysis model object never rendered', () => {
+  const scan = normalizeScan({
+    device: 'Dell Vostro 15-3510', cards: [], risks: [], actions: [],
+    evidence: [{ k: 'model', v: { keys: ['battery'], f: [0.5], r: [0.01], confidence: 80 }, real: false }],
+    model: { keys: ['battery', 'ssd'], f: [0.5, 0.2], r: [0.01, 0.02], confidence: 80 },
+    confidence: 80,
+  }, 'local-agent', 3000)
+  assert.equal(scan.device.model, 'Dell Vostro 15-3510')
+  for (const row of hardwareRows(scan)) {
+    assert.ok(row.value === null || ['string', 'number'].includes(typeof row.value), row.label.en)
+  }
+  for (const f of scan.fields) assert.ok(f.value === null || ['string', 'number'].includes(typeof f.value))
+  assert.equal(typeof scan.confidence, 'string')
+})
+test('regression: poisoned canonical payload sanitized on read', () => {
+  const scan = normalizeScan({ schema: 'll-scan-v1', kind: 'local-agent', components: {},
+    fields: [{ key: 'x', value: { keys: [], f: [], r: [], confidence: 1 }, kind: 'measured' }],
+    insights: [{ sev: 'warn', en: { bad: 1 }, ar: 'تنبيه' }], confidence: { keys: [] },
+    device: { model: { keys: [], f: [], r: [], confidence: 1 } } }, 'local-agent', 4000)
+  assert.equal(scan.fields[0].value, null)
+  assert.equal(scan.confidence, 'low')
+  assert.equal(scan.device.model, null)
+  for (const row of hardwareRows(scan)) assert.ok(row.value === null || ['string', 'number'].includes(typeof row.value))
+})

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLang } from '../i18n.jsx'
 import { Cpu, MemoryStick, HardDrive, BatteryCharging, Zap } from 'lucide-react'
-import { fetchLocal, fetchAnalysis, detectVisitor } from '../api.js'
+import { fetchLocal, fetchAnalysis, detectVisitor, isLocalPage } from '../api.js'
 import { loadCurrentScan } from '../scanReport.js'
 import { statusStyle } from '../status.js'
 import HardwareRows from '../components/HardwareRows.jsx'
@@ -20,7 +20,7 @@ export default function Dashboard({ onSelect }) {
       .then(({ scan, record, source }) => setState({ status: 'ready', scan, record, source }))
       .catch(() => setState({ status: 'ready', scan: null, source: 'none' }))
     detectVisitor().then(setVisitor).catch(() => {})
-    fetchLocal().then((l) => setLive(l?.live || null)).catch(() => {})
+    if (isLocalPage()) fetchLocal().then((l) => setLive(l?.live || null)).catch(() => setLive(null))
   }, [])
 
   const scan = state.scan
