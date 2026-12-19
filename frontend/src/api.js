@@ -300,10 +300,11 @@ export async function askByte(message, history = [], options = {}) {
 }
 
 // ── One-Click Local Agent ─────────────────────────────────────────────
-// The agent is the same stdlib-only full_scanner.py, installed per-user
-// by the OS installer below and started by the user (a browser cannot
-// run local programs). It listens only on 127.0.0.1:8765, prints a
-// pairing token, auto-exits after 15 idle minutes, and stops on
+// The agent is the same stdlib-only full_scanner.py, embedded in ONE
+// installer file per OS. After that one-time install, this page
+// launches it via the laptop-longevity:// protocol with a one-time
+// nonce and auto-pairs -- no terminal, no token pasting. It listens
+// only on 127.0.0.1:8765, auto-exits after 15 idle minutes, stops on
 // /shutdown when permission is revoked. Detection is truthful: any
 // failure (not installed, not running, browser blocking loopback)
 // reports "disconnected", never a guessed "connected".
@@ -337,6 +338,8 @@ export async function detectLocalAgent({ fetchImpl = globalThis.fetch, timeoutMs
       // Diagnostics/scan/shutdown always need the token the agent
       // printed in its window; health itself needs none.
       pairingRequired: data.pairing_required !== false,
+      autoPairPending: data.auto_pair_pending === true,
+      protocolScheme: data.protocol_scheme || null,
     }
   } catch {
     return { status: 'disconnected', reason: 'agent not reachable on 127.0.0.1:8765' }
@@ -394,16 +397,15 @@ export function nextAgentState(state, event) {
   }
 }
 
-// Per-OS installer downloads (served by the backend allowlist). The
-// user also downloads full_scanner.py into the same folder; the
-// installer copies it to a per-user folder (no admin) and creates a
-// start shortcut/script.
+// Per-OS SINGLE installer downloads (agent embedded, served by the
+// backend allowlist). Double-click once: per-user install (no admin),
+// protocol handler + shortcut, agent starts and opens this site.
 export const AGENT_INSTALLERS = {
-  windows: { file: 'install-agent-windows.bat', label: 'Windows installer (.bat)',
+  windows: { file: 'install-agent-windows.bat', label: 'Download App for Windows (.bat)',
     installDir: '%LOCALAPPDATA%\\LaptopLongevityAgent' },
-  linux: { file: 'install-agent-linux.sh', label: 'Linux installer (.sh)',
+  linux: { file: 'install-agent-linux.sh', label: 'Download App for Linux (.sh)',
     installDir: '~/.local/share/laptop-longevity-agent' },
-  macos: { file: 'install-agent-macos.command', label: 'macOS installer (.command)',
+  macos: { file: 'install-agent-macos.command', label: 'Download App for macOS (.command)',
     installDir: '~/Library/Application Support/LaptopLongevityAgent' },
 }
 export function installerForOs(osName) {
@@ -517,6 +519,66 @@ export async function runAllDiagnostics(token,
     onProgress?.(id, result.status, result)
   }
   return results
+}
+
+
+// ── One-click direct flow ─────────────────────────────────────────────
+// Click -> protocol launch with one-time nonce -> poll health ->
+// POST /pair with the same nonce (allowed origin only) -> token.
+// The user never opens a terminal or pastes anything. First time
+// only: browser security requires one installer download+double-click.
+export function makePairNonce(randomImpl) {
+  const bytes = new Uint8Array(24)
+  ;(randomImpl || globalThis.crypto).getRandomValues(bytes)
+  return [...bytes].map((b) => b.toString(36).padStart(2, '0')).join('').slice(0, 40)
+}
+export function agentProtocolUrl(nonce) {
+  return `laptop-longevity://start?nonce=${encodeURIComponent(nonce)}`
+}
+export async function pairWithAgent(nonce, { fetchImpl = globalThis.fetch } = {}) {
+  const res = await fetchImpl(`${LOCAL_AGENT_BASE}/pair`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ nonce }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || !data.token) {
+    const err = new Error(data.detail || 'auto-pairing failed')
+    err.code = 'auto-pair-failed'
+    throw err
+  }
+  return data.token
+}
+export async function oneClickConnect({
+  fetchImpl = globalThis.fetch,
+  openImpl = (url) => { globalThis.location.href = url },
+  nonce = makePairNonce(),
+  attempts = 20, intervalMs = 600,
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+  onStage,
+} = {}) {
+  onStage?.('launching')
+  openImpl(agentProtocolUrl(nonce))
+  for (let i = 0; i < attempts; i++) {
+    await sleep(intervalMs)
+    const agent = await detectLocalAgent({ fetchImpl, timeoutMs: 1200 })
+    if (agent.status !== 'connected') continue
+    onStage?.('pairing')
+    try {
+      const token = await pairWithAgent(nonce, { fetchImpl })
+      onStage?.('paired')
+      return { token, agent }
+    } catch { /* agent up but nonce not registered yet; keep polling */ }
+  }
+  const err = new Error('agent not installed or not reachable')
+  err.code = 'agent-not-installed'
+  throw err
+}
+// Shortcut launch: agent opens site with token in fragment (never sent
+// to server). Page reads it once and clears the hash.
+export function readTokenFromFragment(hash) {
+  const m = /[#&]agent-token=([A-Za-z0-9_-]+)/.exec(hash || '')
+  return m ? m[1] : ''
 }
 
 // Revoke: stop the agent itself (best effort). The owner's token may

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Laptop Longevity Full Scanner (standalone, standard library only).
 
-You launch this yourself. It binds ONLY to 127.0.0.1, prints a one-time
-pairing token, and serves a single scan endpoint to the Laptop Longevity
-website when you paste that token there. It never uploads anything by
+The website launches this through the laptop-longevity:// protocol
+after a one-time installer registers it. It binds ONLY to 127.0.0.1 and
+auto-pairs with the tab that launched it (one-time nonce, allowed origin
+only) -- no token pasting. A printed token remains as manual fallback. It never uploads anything by
 itself and never reads personal files, passwords, keys, serial numbers,
 hostnames, or usernames. Stop it any time with Ctrl+C.
 
@@ -15,6 +16,7 @@ same collectors logic but must be verified on real machines.
 """
 import argparse, base64, hmac, json, os, platform, plistlib, re, secrets
 import shlex, shutil, signal, subprocess, sys, tempfile, threading, time
+import urllib.parse, urllib.request, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ALLOWED_ORIGINS = {
@@ -23,10 +25,13 @@ ALLOWED_ORIGINS = {
 }
 LOCAL_ORIGIN_RE = re.compile(r"^https?://(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$")
 TOKEN_TTL_SECONDS = 600  # pairing token expires 10 minutes after launch
-AGENT_VERSION = "2.1"
+AGENT_VERSION = "2.2"
 AGENT_NAME = "laptop-longevity-local-agent"
 IDLE_TIMEOUT_SECONDS = 900  # auto-exit after 15 min without authenticated activity
-CAPABILITIES = ["scan", "diagnostics", "shutdown"]
+CAPABILITIES = ["scan", "diagnostics", "shutdown", "auto-pair", "protocol-launch"]
+PROTOCOL_SCHEME = "laptop-longevity"
+SITE_URL = "https://laptop-longevity-stages1-5.vercel.app/"
+NONCE_RE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 
 
 class PairingToken:
@@ -89,6 +94,66 @@ class PairingToken:
             if not candidate or not hmac.compare_digest(candidate, self.value):
                 return False, "invalid pairing token"
             return True, ""
+
+class AutoPair:
+    """One-time nonce handed to the agent by the website tab that
+    launched it via laptop-longevity://start?nonce=... . The tab then
+    POSTs the same nonce from an allowed origin to /pair and receives
+    the pairing token -- no copy/paste. Single use, expires, and a
+    wrong nonce never burns the real one."""
+    def __init__(self, ttl=TOKEN_TTL_SECONDS, clock=time.monotonic):
+        self._ttl, self._clock = ttl, clock
+        self._nonce, self._expires_at = None, 0.0
+        self._lock = threading.Lock()
+    def register(self, nonce):
+        if not nonce or not NONCE_RE.match(nonce):
+            return False
+        with self._lock:
+            self._nonce = nonce
+            self._expires_at = self._clock() + self._ttl
+        return True
+    @property
+    def pending(self):
+        with self._lock:
+            return bool(self._nonce) and self._clock() < self._expires_at
+    def claim(self, nonce):
+        with self._lock:
+            if not self._nonce:
+                return False, "no auto-pairing pending; use the printed token"
+            if self._clock() >= self._expires_at:
+                self._nonce = None
+                return False, "auto-pairing expired; click Scan my device again"
+            if not nonce or not hmac.compare_digest(nonce, self._nonce):
+                return False, "invalid auto-pairing nonce"
+            self._nonce = None
+            return True, ""
+    def clear(self):
+        with self._lock:
+            self._nonce = None
+
+AUTO_PAIR = AutoPair()
+
+def parse_protocol_url(url):
+    """laptop-longevity://start?nonce=... -> nonce, else None."""
+    try:
+        u = urllib.parse.urlparse(url or "")
+    except ValueError:
+        return None
+    if u.scheme != PROTOCOL_SCHEME or u.netloc != "start":
+        return None
+    nonce = (urllib.parse.parse_qs(u.query).get("nonce") or [""])[0]
+    return nonce if NONCE_RE.match(nonce) else None
+
+def forward_nonce(port, nonce):
+    """Second launch while agent already runs: hand nonce to it locally."""
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}/register-nonce",
+        data=json.dumps({"nonce": nonce}).encode(),
+        headers={"Content-Type": "application/json",
+                 "X-Local-Forward": "1"}, method="POST")
+    with urllib.request.urlopen(req, timeout=3) as r:
+        return r.status == 200
+
 
 PAIRING = PairingToken()
 TOKEN = PAIRING.value  # printed once at launch; burned on first valid use
@@ -174,6 +239,7 @@ def revoke_session():
     explicitly invalidate the pairing token/session."""
     OPERATIONS.revoke()
     PAIRING.revoke()
+    AUTO_PAIR.clear()
 
 
 class _Result:
@@ -1053,6 +1119,8 @@ def health_payload():
             "capabilities": list(CAPABILITIES),
             "diagnostic_categories": list(DIAGNOSTIC_CATEGORIES),
             "pairing_required": True,
+            "protocol_scheme": PROTOCOL_SCHEME,
+            "auto_pair_pending": AUTO_PAIR.pending,
             "idle_timeout_seconds": IDLE_TIMEOUT_SECONDS}
 
 
@@ -1117,12 +1185,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         origin = self._guard()
         if origin is None: return
-        if self.path not in ("/scan", "/diagnostic", "/shutdown"):
+        if self.path not in ("/scan", "/diagnostic", "/shutdown", "/pair", "/register-nonce"):
             self._send(404, {"detail": "not found"}, origin); return
+        # /register-nonce is the local second-instance forward: no Origin,
+        # loopback Host already enforced, and it only stores a nonce the
+        # website generated -- pairing still needs an allowed origin.
+        if self.path == "/register-nonce" and origin:
+            self._send(403, {"detail": "local forward only"}, origin); return
         # The website fetch always sends an Origin; requiring an allowed one
         # (not merely rejecting a disallowed one) blocks CSRF/simple-form and
         # non-browser callers that omit it.
-        if not origin:
+        if not origin and self.path != "/register-nonce":
             self._send(403, {"detail": "origin required"}, origin); return
         if "application/json" not in (self.headers.get("content-type") or ""):
             self._send(415, {"detail": "json required"}, origin); return
@@ -1143,6 +1216,20 @@ class Handler(BaseHTTPRequestHandler):
                 json.loads(body)
             except ValueError:
                 self._send(400, {"detail": "invalid json"}, origin); return
+        try: payload = json.loads(body or b"{}")
+        except ValueError: payload = {}
+        if not isinstance(payload, dict): payload = {}
+        if self.path == "/register-nonce":
+            if self.headers.get("x-local-forward") != "1":
+                self._send(403, {"detail": "local forward only"}, origin); return
+            ok = AUTO_PAIR.register(str(payload.get("nonce") or ""))
+            self._send(200 if ok else 400, {"ok": ok}, origin); return
+        if self.path == "/pair":
+            ok, reason = AUTO_PAIR.claim(str(payload.get("nonce") or ""))
+            if not ok:
+                self._send(409, {"detail": reason}, origin); return
+            get_session().touch()
+            self._send(200, {"ok": True, "token": TOKEN}, origin); return
         if self.path == "/shutdown":
             ok, reason = PAIRING.verify_for_shutdown(
                 self.headers.get("x-pairing-token") or "")
@@ -1162,8 +1249,6 @@ class Handler(BaseHTTPRequestHandler):
             if not ok:
                 self._send(401, {"detail": reason}, origin); return
             get_session().touch()
-            try: payload = json.loads(body or b"{}")
-            except ValueError: payload = {}
             result = run_diagnostic(str(payload.get("id") or ""), payload.get("approved"))
             self._send(200 if result["status"] != "permission-denied" else 403, result, origin); return
         ok, reason = PAIRING.consume(self.headers.get("x-pairing-token") or "")
@@ -1180,6 +1265,11 @@ def main():
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--idle-timeout", type=int, default=IDLE_TIMEOUT_SECONDS,
                     help="exit after this many seconds without authenticated activity")
+    ap.add_argument("url", nargs="?", default="",
+                    help="laptop-longevity://start?nonce=... from the website")
+    ap.add_argument("--open-site", action="store_true",
+                    help="open the website with the token in the URL fragment")
+    ap.add_argument("--site", default=SITE_URL)
     ap.add_argument("--self-test", action="store_true",
                     help="collect once, print fields + unavailable reasons, exit (no server, no upload)")
     args = ap.parse_args()
@@ -1188,11 +1278,31 @@ def main():
         print(json.dumps(report, indent=2, ensure_ascii=False))
         print("Self-test only: no server started, nothing uploaded.", flush=True)
         return
+    nonce = parse_protocol_url(args.url)
+    if nonce:
+        AUTO_PAIR.register(nonce)
     SESSION = AgentSession(idle_timeout=max(1, args.idle_timeout))
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    except OSError:
+        # Already running: forward the website nonce to it and exit, so
+        # clicking Scan again still auto-pairs with the running agent.
+        if nonce and forward_nonce(args.port, nonce):
+            print("Agent already running; auto-pairing handed to it.")
+            return
+        if args.open_site:
+            webbrowser.open(args.site)
+            return
+        raise
     threading.Thread(target=idle_watchdog, args=(server, SESSION), daemon=True).start()
     print("Laptop Longevity Local Agent is running on this computer only.", flush=True)
-    print(f"Pairing token (paste it into the website): {TOKEN}", flush=True)
+    if AUTO_PAIR.pending:
+        print("Auto-pairing ready: return to the website tab.", flush=True)
+    print(f"Manual fallback token (only if auto-pairing fails): {TOKEN}", flush=True)
+    if args.open_site:
+        # Fragment is never sent to the server; the page reads + clears it.
+        threading.Timer(0.3, webbrowser.open,
+                        args=(args.site.rstrip("/") + "/#agent-token=" + TOKEN,)).start()
     print(f"Token is single-use for the scan and expires in {TOKEN_TTL_SECONDS // 60} minutes. "
           "Restart the agent to get a new one.", flush=True)
     print(f"The agent exits by itself after {SESSION.idle_timeout // 60} idle minutes, "

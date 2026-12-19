@@ -148,3 +148,40 @@ test('shutdownAgent is best-effort boolean', async () => {
     fetchImpl: async () => { throw new Error('down') },
   }), false)
 })
+
+import { oneClickConnect, pairWithAgent, agentProtocolUrl, readTokenFromFragment, makePairNonce } from '../frontend/src/api.js'
+
+test('oneClickConnect: protocol launch + poll + auto-pair, no paste', async () => {
+  const opened = []
+  let healthCalls = 0
+  const fetchImpl = async (url, opts = {}) => {
+    if (url.endsWith('/health')) {
+      healthCalls++
+      if (healthCalls < 2) throw new TypeError('down')
+      return jsonRes({ ok: true, scanner: 'laptop-longevity-full-scanner', version: '2.2' })
+    }
+    if (url.endsWith('/pair')) {
+      assert.equal(JSON.parse(opts.body).nonce, 'nonce-1234567890abcdef')
+      return jsonRes({ ok: true, token: 'paired-token' })
+    }
+    throw new Error(url)
+  }
+  const r = await oneClickConnect({ fetchImpl, nonce: 'nonce-1234567890abcdef',
+    openImpl: (u) => opened.push(u), sleep: async () => {}, attempts: 5 })
+  assert.equal(r.token, 'paired-token')
+  assert.deepEqual(opened, ['laptop-longevity://start?nonce=nonce-1234567890abcdef'])
+})
+
+test('oneClickConnect: not installed -> agent-not-installed code', async () => {
+  await assert.rejects(
+    oneClickConnect({ fetchImpl: async () => { throw new TypeError('down') },
+      openImpl: () => {}, sleep: async () => {}, attempts: 2 }),
+    (e) => e.code === 'agent-not-installed')
+})
+
+test('protocol url, nonce and fragment token helpers', () => {
+  assert.equal(agentProtocolUrl('a b'), 'laptop-longevity://start?nonce=a%20b')
+  assert.match(makePairNonce(), /^[a-z0-9]{40}$/)
+  assert.equal(readTokenFromFragment('#agent-token=abc-123_X'), 'abc-123_X')
+  assert.equal(readTokenFromFragment('#other'), '')
+})
