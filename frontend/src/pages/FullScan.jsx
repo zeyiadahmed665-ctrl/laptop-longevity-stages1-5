@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLang } from '../i18n.jsx'
 import { Cpu, MemoryStick, HardDrive, BatteryCharging, ShieldCheck, Zap, Download, Link2, CheckCircle2, Loader2, Circle, CircleSlash, XCircle, History, Trash2, UploadCloud } from 'lucide-react'
-import { runHardwareScan, runBrowserScan, detectVisitor, startSecurityScan, securityStatus, connectFullScanner, uploadFullScanReport } from '../api.js'
+import { runHardwareScan, runBrowserScan, detectVisitor, startSecurityScan, securityStatus, connectFullScanner, uploadFullScanReport, runDiagnostic, DIAGNOSTIC_COMMANDS } from '../api.js'
 import { reportStore } from '../reportsDb.js'
 import { normalizeScan, saveScan, latestScan } from '../scanReport.js'
 import { statusStyle } from '../status.js'
@@ -52,6 +52,10 @@ export default function FullScan() {
   const [fullReport, setFullReport] = useState(null) // raw scanner report (local)
   const [uploaded, setUploaded] = useState(null) // server insights, only after consent
   const [scannerError, setScannerError] = useState(null)
+  const [diagId, setDiagId] = useState('cpu')
+  const [diagApproved, setDiagApproved] = useState(false)
+  const [diagResult, setDiagResult] = useState(null)
+  const diagOs = /Windows/i.test(visitor?.visitor_os || '') ? 'windows' : /macOS/i.test(visitor?.visitor_os || '') ? 'macos' : 'linux'
 
   async function refreshSaved() {
     try { setSaved(await reportStore().list()) } catch { setSaved([]) }
@@ -344,6 +348,27 @@ export default function FullScan() {
           {scannerState === 'scanning' ? t('Scanning your device…') : t('Connect & Run Full Scanner v2')}
         </button>
         {scannerError && <p className="mt-3 text-[14px] text-red-300">{scannerError}</p>}
+        <div className="mt-6 border-t border-slate-700/60 pt-4">
+          <h3 className="font-semibold">{t('Permission-based diagnostics (read-only)')}</h3>
+          <p className="mt-1 text-[13px] text-slate-400">{t('Only allowlisted read-only commands run on your device through the local scanner. The exact command is shown before execution. Nothing is uploaded or sent to Byte without your consent. Uncheck to revoke approval.')}</p>
+          <select value={diagId} onChange={(e) => { setDiagId(e.target.value); setDiagApproved(false); setDiagResult(null) }}
+            className="mt-3 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-[14px] text-white">
+            {Object.keys(DIAGNOSTIC_COMMANDS[diagOs]).map((id) => <option key={id} value={id}>{id}</option>)}
+          </select>
+          <code className="mt-2 block rounded bg-slate-900 px-3 py-2 text-[13px] text-amber-200" dir="ltr">{DIAGNOSTIC_COMMANDS[diagOs][diagId]}</code>
+          <label className="mt-3 flex items-start gap-2 text-[13.5px] text-slate-300">
+            <input type="checkbox" checked={diagApproved} onChange={(e) => setDiagApproved(e.target.checked)} className="mt-0.5" />
+            {t('I approve running exactly this read-only command on my device')}
+          </label>
+          <button disabled={!diagApproved || !token}
+            onClick={async () => setDiagResult(await runDiagnostic(token, diagId, diagApproved).catch(() => ({ status: 'unavailable', detail: 'scanner not reachable' })))}
+            className="mt-3 rounded-lg border border-slate-600 px-5 py-2.5 text-[14.5px] font-semibold disabled:opacity-50">
+            {t('Run diagnostic')}
+          </button>
+          {diagResult && <div className="mt-3 text-[13px]"><b>{t(diagResult.status)}</b>
+            {diagResult.detail && <span className="text-slate-400"> — {diagResult.detail}</span>}
+            {diagResult.output && <pre className="mt-2 max-h-64 overflow-auto rounded bg-slate-900 p-3 text-slate-200" dir="ltr">{diagResult.output}</pre>}</div>}
+        </div>
         {fullReport && (
           <div className="mt-5 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-5 text-[14.5px] text-slate-200">
             <div className="font-semibold text-emerald-300">{t('Full report received and saved on this device')}</div>

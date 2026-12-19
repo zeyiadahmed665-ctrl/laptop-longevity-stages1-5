@@ -322,3 +322,20 @@ export async function uploadFullScanReport(report) {
   if (!res.ok) throw new Error('Upload failed')
   return res.json()
 }
+
+// Permission-based diagnostics: website sends only an ID + approval; the
+// local agent owns the fixed allowlist. Exact command shown in UI first.
+export const DIAGNOSTIC_COMMANDS = {
+  linux: { cpu: 'lscpu', memory: 'free -h', disk: 'df -h /', battery: 'upower -e', gpu: 'lspci', os: 'uname -a' },
+  windows: { cpu: 'powershell Get-CimInstance Win32_Processor', memory: 'powershell Get-CimInstance Win32_PhysicalMemory', disk: 'powershell Get-PhysicalDisk', battery: 'powershell Get-CimInstance Win32_Battery', gpu: 'powershell Get-CimInstance Win32_VideoController', os: 'powershell Get-CimInstance Win32_OperatingSystem' },
+  macos: { cpu: 'sysctl -n machdep.cpu.brand_string', memory: 'vm_stat', disk: 'df -h /', battery: 'system_profiler SPPowerDataType', gpu: 'system_profiler SPDisplaysDataType', os: 'sw_vers' },
+}
+export async function runDiagnostic(token, id, approved) {
+  if (approved !== true) return { status: 'permission-denied', id }
+  const res = await fetch('http://127.0.0.1:8765/diagnostic', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Pairing-Token': token },
+    body: JSON.stringify({ id, approved: true }),
+  })
+  return res.json()
+}

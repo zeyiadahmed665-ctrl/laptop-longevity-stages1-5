@@ -54,6 +54,14 @@ class PairingToken:
             return True, ""
 
 
+    def verify(self, candidate):
+        with self._lock:
+            if self._used: return False, "pairing token already used"
+            if self._clock() >= self._expires_at: return False, "pairing token expired"
+            if not candidate or not hmac.compare_digest(candidate, self.value):
+                return False, "invalid pairing token"
+            return True, ""
+
 PAIRING = PairingToken()
 TOKEN = PAIRING.value  # printed once at launch; burned on first valid use
 
@@ -691,6 +699,57 @@ def origin_allowed(origin):
     return bool(origin) and (origin in ALLOWED_ORIGINS or bool(LOCAL_ORIGIN_RE.match(origin)))
 
 
+
+# ── Permission-based diagnostics: strict allowlist, read-only ──────────
+# The website can only send a diagnostic ID + explicit approval. It can
+# never send a command. Fixed argv per OS, shell=False, no chaining, no
+# admin, no personal files, 10s timeout, 32KB output cap, local log only.
+DIAGNOSTICS = {
+  "linux": {
+    "cpu": ["lscpu"], "memory": ["free", "-h"], "disk": ["df", "-h", "/"],
+    "battery": ["upower", "-e"], "gpu": ["lspci"], "os": ["uname", "-a"]},
+  "windows": {
+    "cpu": ["powershell", "-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors | Format-List"],
+    "memory": ["powershell", "-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_PhysicalMemory | Select-Object Capacity,Speed,Manufacturer | Format-List"],
+    "disk": ["powershell", "-NoProfile", "-NonInteractive", "-Command", "Get-PhysicalDisk | Select-Object FriendlyName,MediaType,Size,HealthStatus | Format-List"],
+    "battery": ["powershell", "-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Battery | Select-Object Name,EstimatedChargeRemaining,BatteryStatus | Format-List"],
+    "gpu": ["powershell", "-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_VideoController | Select-Object Name,AdapterRAM,DriverVersion | Format-List"],
+    "os": ["powershell", "-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,OSArchitecture | Format-List"]},
+  "macos": {
+    "cpu": ["sysctl", "-n", "machdep.cpu.brand_string"], "memory": ["vm_stat"],
+    "disk": ["df", "-h", "/"], "battery": ["system_profiler", "SPPowerDataType"],
+    "gpu": ["system_profiler", "SPDisplaysDataType"], "os": ["sw_vers"]},
+}
+DIAG_LOG = []  # local only, never uploaded
+
+def _os_key():
+    return {"linux": "linux", "windows": "windows", "darwin": "macos"}.get(platform.system().lower())
+
+def run_diagnostic(diag_id, approved, runner=subprocess.run):
+    if approved is not True:
+        return {"status": "permission-denied", "id": diag_id,
+                "detail": "explicit user approval required before execution"}
+    argv = DIAGNOSTICS.get(_os_key() or "", {}).get(diag_id)
+    if not argv:
+        return {"status": "unavailable", "id": diag_id,
+                "detail": "diagnostic not in allowlist for this OS"}
+    print(f"Diagnostic approved by user: {' '.join(argv)}")  # local log
+    DIAG_LOG.append({"id": diag_id, "command": " ".join(argv), "at": int(time.time())})
+    try:
+        r = runner(argv, shell=False, capture_output=True, text=True, timeout=10,
+                   cwd=os.path.expanduser("~"), env={"PATH": os.environ.get("PATH", "")})
+    except FileNotFoundError:
+        return {"status": "unavailable", "id": diag_id, "command": " ".join(argv),
+                "detail": "tool not installed on this device"}
+    except subprocess.TimeoutExpired:
+        return {"status": "unavailable", "id": diag_id, "command": " ".join(argv),
+                "detail": "timed out after 10 seconds"}
+    out = (r.stdout or "")[:32768]
+    if r.returncode != 0:
+        return {"status": "unavailable", "id": diag_id, "command": " ".join(argv),
+                "detail": (r.stderr or "command failed")[:500]}
+    return {"status": "measured", "id": diag_id, "command": " ".join(argv), "output": out}
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):  # quiet; token never logged
         pass
@@ -738,7 +797,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         origin = self._guard()
         if origin is None: return
-        if self.path != "/scan":
+        if self.path not in ("/scan", "/diagnostic"):
             self._send(404, {"detail": "not found"}, origin); return
         # The website fetch always sends an Origin; requiring an allowed one
         # (not merely rejecting a disallowed one) blocks CSRF/simple-form and
@@ -764,6 +823,14 @@ class Handler(BaseHTTPRequestHandler):
                 json.loads(body)
             except ValueError:
                 self._send(400, {"detail": "invalid json"}, origin); return
+        if self.path == "/diagnostic":
+            ok, reason = PAIRING.verify(self.headers.get("x-pairing-token") or "")
+            if not ok:
+                self._send(401, {"detail": reason}, origin); return
+            try: payload = json.loads(body or b"{}")
+            except ValueError: payload = {}
+            result = run_diagnostic(str(payload.get("id") or ""), payload.get("approved"))
+            self._send(200 if result["status"] != "permission-denied" else 403, result, origin); return
         ok, reason = PAIRING.consume(self.headers.get("x-pairing-token") or "")
         if not ok:
             self._send(401, {"detail": reason}, origin); return

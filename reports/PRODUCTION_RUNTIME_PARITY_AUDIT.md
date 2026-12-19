@@ -113,3 +113,21 @@ STOPPED before merge/deploy per instructions.
 ## 12. Production verification
 Production = main `a31cd3d` bundle `index-CoUmh6AZ.js` (verified above);
 fixes are NOT live until owner approves merge/deploy.
+
+## 13. Permission-based local terminal diagnostics (added)
+Audit first: scanner already binds 127.0.0.1 only, origin allowlist,
+single-use pairing token, no uploads. Added `POST /diagnostic` to the
+Full Scanner (local agent only, never cloud): website sends only a
+diagnostic ID + explicit approval; fixed read-only allowlist per OS
+(Linux lscpu/free/df/upower/lspci/uname; Windows PowerShell
+Get-CimInstance/Get-PhysicalDisk; macOS sysctl/vm_stat/df/
+system_profiler/sw_vers). Exact command shown in UI before execution;
+approve checkbox, uncheck = revoke; shell=False, no chaining/arbitrary
+commands, no admin, no personal files, 10s timeout, 32KB output cap,
+minimal env, local log only (printed + in-memory), statuses
+measured / unavailable / permission-denied, nothing to cloud/Byte
+without separate consent. Tests: 6 diagnostic tests (denied without
+approval, arbitrary command rejected, no shell metacharacters, cap,
+timeout, real Linux measured, endpoint token+approval) — Python total
+93 passed, UI 20/20, build OK. Windows/macOS commands are
+written-but-unverified (simulated by registry tests only), Linux real.
