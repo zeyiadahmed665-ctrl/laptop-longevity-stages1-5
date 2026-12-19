@@ -159,10 +159,18 @@ async function main() {
   check('one-click agent card renders', () => assert.ok(oneClick))
   const agentChip = await waitText(s, 'Disconnected')
   check('agent state disconnected when not running', () => assert.ok(agentChip))
-  const installerHref = await ev(s, `[...document.querySelectorAll('a')]
+  // Install/permission flow lives in the side drawer now.
+  assert.ok(await clickText(s, 'Install / Allow diagnostics'))
+  const drawer = await ev(s, `!!document.querySelector('[data-testid="agent-drawer"]')`)
+  check('install/permission side drawer opens', () => assert.ok(drawer))
+  const installerHref = await ev(s, `[...document.querySelectorAll('[data-testid="agent-drawer"] a')]
     .map(a => a.getAttribute('href')).find(h => h && h.includes('install-agent-')) || ''`)
-  check('OS installer download offered', () =>
+  check('OS installer download offered in drawer', () =>
     assert.ok(installerHref.includes('/download/install-agent-'), installerHref))
+  await ev(s, `document.querySelector('[data-testid="agent-drawer"] button[aria-label="Close"]')?.click()`)
+  await sleep(300)
+  const drawerClosed = await ev(s, `!document.querySelector('[data-testid="agent-drawer"]')`)
+  check('side drawer closes', () => assert.ok(drawerClosed))
 
   // AR/EN + RTL/LTR.
   assert.ok(await clickText(s, 'AR'))

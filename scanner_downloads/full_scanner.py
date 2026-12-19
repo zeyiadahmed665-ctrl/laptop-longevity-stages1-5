@@ -14,7 +14,7 @@ a reason -- nothing is invented. Windows/macOS paths are written from the
 same collectors logic but must be verified on real machines.
 """
 import argparse, base64, hmac, json, os, platform, plistlib, re, secrets
-import shlex, shutil, subprocess, sys, tempfile, threading, time
+import shlex, shutil, signal, subprocess, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ALLOWED_ORIGINS = {
@@ -43,11 +43,24 @@ class PairingToken:
         self._expires_at = clock() + ttl
         self._clock = clock
         self._used = False
+        self._revoked = False
         self._lock = threading.Lock()
+
+    def revoke(self):
+        """Explicitly invalidate this session/token (owner revoked)."""
+        with self._lock:
+            self._revoked = True
+
+    @property
+    def revoked(self):
+        with self._lock:
+            return self._revoked
 
     def consume(self, candidate):
         """Atomically validate + burn the token. Returns (ok, reason)."""
         with self._lock:
+            if self._revoked:
+                return False, "session revoked; restart the scanner for a new token"
             if self._used:
                 return False, "pairing token already used; restart the scanner for a new token"
             if self._clock() >= self._expires_at:
@@ -62,12 +75,15 @@ class PairingToken:
         """Shutdown only: the owner's token may stop the agent even after
         the single scan consumed it (stopping is not reading data)."""
         with self._lock:
+            if self._revoked:
+                return False, "session revoked; restart the scanner for a new token"
             if not candidate or not hmac.compare_digest(candidate, self.value):
                 return False, "invalid pairing token"
             return True, ""
 
     def verify(self, candidate):
         with self._lock:
+            if self._revoked: return False, "session revoked; restart the scanner for a new token"
             if self._used: return False, "pairing token already used"
             if self._clock() >= self._expires_at: return False, "pairing token expired"
             if not candidate or not hmac.compare_digest(candidate, self.value):
@@ -78,11 +94,130 @@ PAIRING = PairingToken()
 TOKEN = PAIRING.value  # printed once at launch; burned on first valid use
 
 
+class OperationController:
+    """Tracks running diagnostic/scan subprocesses so revoke can stop them.
+
+    Revoke is terminal for the session: it flips the revoked flag first
+    (no new operation may start or register), then terminates every
+    running process group, escalating to kill after a short grace period.
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._revoked = False
+        self._processes = set()
+
+    @property
+    def revoked(self):
+        with self._lock:
+            return self._revoked
+
+    def register(self, proc):
+        """Track a just-started process; False (and caller must kill it)
+        if the session was revoked in the race before registration."""
+        with self._lock:
+            if self._revoked:
+                return False
+            self._processes.add(proc)
+            return True
+
+    def unregister(self, proc):
+        with self._lock:
+            self._processes.discard(proc)
+
+    @staticmethod
+    def _signal_group(proc, sig):
+        try:
+            if os.name == "posix":
+                os.killpg(os.getpgid(proc.pid), sig)
+            elif sig == signal.SIGTERM:
+                proc.terminate()
+            else:
+                proc.kill()
+        except (ProcessLookupError, PermissionError, OSError):
+            try:
+                proc.terminate() if sig == signal.SIGTERM else proc.kill()
+            except Exception:
+                pass
+
+    def revoke(self, grace_seconds=2.0):
+        with self._lock:
+            self._revoked = True
+            processes = list(self._processes)
+        for proc in processes:
+            if proc.poll() is None:
+                self._signal_group(proc, signal.SIGTERM)
+        deadline = time.monotonic() + grace_seconds
+        for proc in processes:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            try:
+                proc.wait(timeout=remaining)
+            except subprocess.TimeoutExpired:
+                pass
+        for proc in processes:
+            if proc.poll() is None:
+                self._signal_group(proc, signal.SIGKILL)
+        for proc in processes:
+            try:
+                proc.wait(timeout=2)
+            except Exception:
+                pass
+
+
+OPERATIONS = OperationController()
+
+
+def revoke_session():
+    """Owner revoked permission: stop running work, block new work, and
+    explicitly invalidate the pairing token/session."""
+    OPERATIONS.revoke()
+    PAIRING.revoke()
+
+
+class _Result:
+    def __init__(self, returncode, stdout, stderr):
+        self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
+
+
+def _managed_run(argv, timeout=10, cwd=None, env=None):
+    """Run one fixed argv (shell=False) tracked for immediate revoke."""
+    if OPERATIONS.revoked:
+        raise PermissionError("session revoked")
+    kwargs = {}
+    if os.name == "posix":
+        kwargs["start_new_session"] = True  # own process group for killpg
+    elif os.name == "nt":
+        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    proc = subprocess.Popen(argv, shell=False, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True,
+                            cwd=cwd, env=env, **kwargs)
+    if not OPERATIONS.register(proc):  # revoked in the startup race
+        OperationController._signal_group(proc, signal.SIGKILL)
+        try:
+            proc.wait(timeout=2)
+        except Exception:
+            pass
+        raise PermissionError("session revoked")
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        OperationController._signal_group(proc, signal.SIGKILL)
+        try:
+            proc.communicate(timeout=2)
+        except Exception:
+            pass
+        raise
+    finally:
+        OPERATIONS.unregister(proc)
+    return _Result(proc.returncode, stdout or "", stderr or "")
+
+
 # ───────────────────────── small helpers (from collectors.py) ─────────────────────────
 def run(cmd, timeout=15):
     try:
-        return subprocess.run(cmd, capture_output=True, text=True,
-                              timeout=timeout).stdout or ""
+        return _managed_run(cmd, timeout=timeout).stdout or ""
     except Exception:
         return ""
 
@@ -782,11 +917,14 @@ def diagnostic_commands(diag_id, os_key=None):
     return DIAGNOSTICS.get(os_key or _os_key() or "", {}).get(canonical)
 
 
-def run_diagnostic(diag_id, approved, runner=subprocess.run):
+def run_diagnostic(diag_id, approved, runner=None):
     canonical = DIAGNOSTIC_ALIASES.get(diag_id, diag_id)
     if approved is not True:
         return {"status": "permission-denied", "id": canonical,
                 "detail": "explicit user approval required before execution"}
+    if OPERATIONS.revoked:
+        return {"status": "permission-denied", "id": canonical,
+                "detail": "session revoked; restart the scanner for a new token"}
     commands = diagnostic_commands(canonical)
     if not commands:
         return {"status": "unavailable", "id": canonical,
@@ -800,20 +938,40 @@ def run_diagnostic(diag_id, approved, runner=subprocess.run):
             env[k] = os.environ[k]
     sections, failures = [], []
     for argv in commands:
+        if OPERATIONS.revoked:
+            return {"status": "permission-denied", "id": canonical,
+                    "command": display,
+                    "detail": "stopped: permission was revoked"}
         try:
-            r = runner(argv, shell=False, capture_output=True, text=True, timeout=10,
-                       cwd=os.path.expanduser("~"), env=env)
+            if runner is None:
+                r = _managed_run(argv, timeout=10,
+                                 cwd=os.path.expanduser("~"), env=env)
+            else:  # injected runner (tests)
+                r = runner(argv, shell=False, capture_output=True, text=True, timeout=10,
+                           cwd=os.path.expanduser("~"), env=env)
+        except PermissionError:
+            return {"status": "permission-denied", "id": canonical,
+                    "command": display,
+                    "detail": "stopped: permission was revoked"}
         except FileNotFoundError:
             failures.append(("unavailable", f"{argv[0]} is not installed on this device"))
             continue
         except subprocess.TimeoutExpired:
             failures.append(("unavailable", f"{argv[0]} timed out after 10 seconds"))
             continue
+        if OPERATIONS.revoked:  # killed by revoke: not a command failure
+            return {"status": "permission-denied", "id": canonical,
+                    "command": display,
+                    "detail": "stopped: permission was revoked"}
         if r.returncode != 0:
             detail = (r.stderr or r.stdout or "command failed").strip()[:500]
             kind = "permission-denied" if _PERMISSION_RE.search(detail) else "unavailable"
             failures.append((kind, detail))
             continue
+        if OPERATIONS.revoked:
+            return {"status": "permission-denied", "id": canonical,
+                    "command": display,
+                    "detail": "stopped: permission was revoked"}
         sections.append(f"$ {' '.join(argv)}\n{(r.stdout or '').strip()}")
     if sections:
         return {"status": "measured", "id": canonical, "command": display,
@@ -991,7 +1149,12 @@ class Handler(BaseHTTPRequestHandler):
             if not ok:
                 self._send(401, {"detail": reason}, origin); return
             get_session().touch()
-            self._send(200, {"ok": True, "shutting_down": True}, origin)
+            # Revoke first: kill any running diagnostic/scan subprocess,
+            # block new operations, invalidate the token/session. Only
+            # then acknowledge and stop the server.
+            revoke_session()
+            self._send(200, {"ok": True, "shutting_down": True,
+                             "session_revoked": True}, origin)
             threading.Timer(0.1, _shutdown_server, args=(self.server,)).start()
             return
         if self.path == "/diagnostic":

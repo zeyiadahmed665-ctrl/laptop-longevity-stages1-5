@@ -241,3 +241,162 @@ def test_ui_commands_exactly_match_agent_allowlist():
         for category, commands in categories.items():
             exact = "\n".join(" ".join(argv) for argv in commands)
             assert ui[os_key][category] == exact, (os_key, category)
+
+
+# ── Revoke: kill running work, block new work, invalidate token ────────
+# Owner decision: consent is All-or-Nothing (one approval for all eight
+# categories); there is deliberately no per-category selection.
+def _fresh_session():
+    """Swap in a fresh token/controller; returns restore callable."""
+    old_pairing, old_ops, old_token = m.PAIRING, m.OPERATIONS, m.TOKEN
+    m.PAIRING = m.PairingToken()
+    m.OPERATIONS = m.OperationController()
+    m.TOKEN = m.PAIRING.value
+    def restore():
+        m.PAIRING, m.OPERATIONS, m.TOKEN = old_pairing, old_ops, old_token
+    return restore
+
+
+def test_revoke_kills_running_diagnostic_immediately():
+    import sys, threading, time
+    restore = _fresh_session()
+    os_key = m._os_key()
+    original = m.DIAGNOSTICS[os_key]["system"]
+    m.DIAGNOSTICS[os_key]["system"] = [
+        [sys.executable, "-c", "import time; time.sleep(30)"]]
+    result = {}
+    try:
+        t = threading.Thread(
+            target=lambda: result.update(m.run_diagnostic("system", True)),
+            daemon=True)
+        start = time.monotonic(); t.start()
+        deadline = start + 5
+        while not m.OPERATIONS._processes and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert m.OPERATIONS._processes, "diagnostic subprocess never started"
+        m.revoke_session()
+        t.join(timeout=5)
+        elapsed = time.monotonic() - start
+        assert not t.is_alive(), "diagnostic kept running after revoke"
+        assert elapsed < 10, f"revoke took {elapsed:.1f}s (command was 30s)"
+        assert result["status"] == "permission-denied"
+        assert "revoked" in result["detail"]
+        assert not m.OPERATIONS._processes
+    finally:
+        m.DIAGNOSTICS[os_key]["system"] = original
+        restore()
+
+
+def test_revoke_kills_whole_process_group(tmp_path):
+    import os, signal, sys, threading, time
+    if os.name != "posix":
+        return
+    restore = _fresh_session()
+    os_key = m._os_key()
+    original = m.DIAGNOSTICS[os_key]["system"]
+    pid_file = tmp_path / "child.pid"
+    script = ("import subprocess,sys,time;"
+              "c=subprocess.Popen([sys.executable,'-c','import time;time.sleep(30)']);"
+              f"open({str(pid_file)!r},'w').write(str(c.pid));time.sleep(30)")
+    m.DIAGNOSTICS[os_key]["system"] = [[sys.executable, "-c", script]]
+    try:
+        t = threading.Thread(target=lambda: m.run_diagnostic("system", True),
+                             daemon=True)
+        t.start()
+        deadline = time.monotonic() + 5
+        while not pid_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        child_pid = int(pid_file.read_text())
+        os.kill(child_pid, 0)  # child alive before revoke
+        m.revoke_session()
+        t.join(timeout=5)
+        assert not t.is_alive()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                os.kill(child_pid, 0)
+            except ProcessLookupError:
+                break
+            # A zombie reparented to init may linger briefly; check state.
+            try:
+                state = open(f"/proc/{child_pid}/stat").read().rsplit(") ", 1)[1][0]
+                if state == "Z":
+                    break
+            except OSError:
+                break
+            time.sleep(0.05)
+        else:
+            raise AssertionError("child process survived revoke")
+    finally:
+        m.DIAGNOSTICS[os_key]["system"] = original
+        restore()
+
+
+def test_token_invalid_and_no_new_ops_after_revoke():
+    restore = _fresh_session()
+    try:
+        token = m.TOKEN
+        assert m.PAIRING.verify(token)[0]
+        m.revoke_session()
+        for check in (m.PAIRING.verify, m.PAIRING.consume,
+                      m.PAIRING.verify_for_shutdown):
+            ok, reason = check(token)
+            assert not ok and "revoked" in reason
+        calls = []
+        def runner(*a, **k):
+            calls.append(a)
+            class R: returncode = 0; stdout = "x"; stderr = ""
+            return R()
+        r = m.run_diagnostic("system", True, runner=runner)
+        assert r["status"] == "permission-denied" and "revoked" in r["detail"]
+        assert calls == [], "a new operation started after revoke"
+    finally:
+        restore()
+
+
+def test_shutdown_endpoint_revokes_running_diagnostic():
+    import json, sys, threading, time, urllib.request, urllib.error
+    restore = _fresh_session()
+    os_key = m._os_key()
+    original = m.DIAGNOSTICS[os_key]["system"]
+    m.DIAGNOSTICS[os_key]["system"] = [
+        [sys.executable, "-c", "import time; time.sleep(30)"]]
+    srv, thread, base = _agent_server()
+    origin = {"Origin": "https://laptop-longevity-stages1-5.vercel.app",
+              "Content-Type": "application/json",
+              "X-Pairing-Token": m.TOKEN}
+    def post(path, body):
+        req = urllib.request.Request(base + path, data=json.dumps(body).encode(),
+                                     method="POST", headers=origin)
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                return r.status, json.load(r)
+        except urllib.error.HTTPError as e:
+            return e.code, json.load(e)
+    diag = {}
+    try:
+        t = threading.Thread(
+            target=lambda: diag.update(
+                zip(("code", "body"), post("/diagnostic",
+                                           {"id": "system", "approved": True}))),
+            daemon=True)
+        start = time.monotonic(); t.start()
+        deadline = start + 5
+        while not m.OPERATIONS._processes and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert m.OPERATIONS._processes
+        code, body = post("/shutdown", {})  # website revoke path
+        assert code == 200 and body["session_revoked"] is True
+        t.join(timeout=5)
+        assert not t.is_alive(), "running diagnostic survived revoke"
+        assert time.monotonic() - start < 10
+        assert diag["code"] == 403
+        assert diag["body"]["status"] == "permission-denied"
+        assert "revoked" in diag["body"]["detail"]
+        assert not m.PAIRING.verify(m.TOKEN)[0]  # token explicitly invalid
+        thread.join(timeout=5)
+        assert not thread.is_alive()  # agent server stopped
+    finally:
+        m.DIAGNOSTICS[os_key]["system"] = original
+        srv.shutdown(); srv.server_close()
+        restore()

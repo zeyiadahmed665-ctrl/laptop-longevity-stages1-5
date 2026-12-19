@@ -189,6 +189,7 @@ const AR = {
   'Paste the pairing token printed in the agent window and approve diagnostics.': 'الصق رمز الاقتران المطبوع في نافذة الوكيل ووافق على التشخيصات.',
   'Pairing token (printed in the agent window — required for diagnostics, scan and shutdown; the health check needs none)': 'رمز الاقتران (مطبوع في نافذة الوكيل — مطلوب للتشخيصات والفحص والإيقاف؛ فحص الحالة لا يحتاجه)',
   'Allow Device Diagnostics': 'السماح بتشخيصات الجهاز',
+  'Install / Allow diagnostics': 'التثبيت / السماح بالتشخيصات', 'Close': 'إغلاق',
   'Revoke permission & stop agent': 'سحب الإذن وإيقاف الوكيل',
   'Permission: read-only device diagnostics': 'إذن: تشخيصات جهاز للقراءة فقط',
   'Approving runs exactly these allowlisted read-only commands on your device, one category at a time, then the full hardware scan. No admin, no personal files, no serial numbers or hostnames. Diagnostic output stays in this page — it is not saved into your report and not uploaded. The scan report is saved locally and shown on Dashboard and Health Report.': 'الموافقة بتشغّل بالضبط الأوامر المسموحة دي (قراءة فقط) على جهازك، فئة فئة، ثم فحص الهاردوير الكامل. بدون أدمن، بدون ملفات شخصية، بدون أرقام تسلسلية أو أسماء أجهزة. مخرجات التشخيص تبقى في الصفحة دي — لا تُحفظ في تقريرك ولا تُرفع. تقرير الفحص يُحفظ محليًا ويظهر في لوحة التحكم وتقرير الصحة.',

@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
 import { useLang } from '../i18n.jsx'
-import { Cpu, MemoryStick, HardDrive, BatteryCharging, ShieldCheck, Zap, Download, Link2, CheckCircle2, Loader2, Circle, CircleSlash, XCircle, History, Trash2, UploadCloud } from 'lucide-react'
+import { Cpu, MemoryStick, HardDrive, BatteryCharging, ShieldCheck, Zap, Download, Link2, CheckCircle2, Loader2, Circle, CircleSlash, XCircle, History, Trash2, UploadCloud, X, PanelRightOpen } from 'lucide-react'
 import { runHardwareScan, runBrowserScan, detectVisitor, startSecurityScan, securityStatus, connectFullScanner, uploadFullScanReport, runDiagnostic, DIAGNOSTIC_COMMANDS, DIAGNOSTIC_CATEGORIES, AGENT_INSTALLERS, detectLocalAgent, detectCloudStatus, installerForOs, initialAgentState, nextAgentState, runAllDiagnostics, shutdownAgent } from '../api.js'
 import { reportStore } from '../reportsDb.js'
 import { normalizeScan, saveScan, latestScan } from '../scanReport.js'
@@ -61,6 +61,7 @@ export default function FullScan() {
   const [agentState, dispatchAgent] = useReducer(nextAgentState, initialAgentState)
   const [agentInfo, setAgentInfo] = useState(null)
   const [showPermission, setShowPermission] = useState(false)
+  const [drawerOpen, setDrawerOpen] = useState(false)  // install/permission side drawer
   const [diagProgress, setDiagProgress] = useState({})
   const [agentError, setAgentError] = useState(null)
   const [agentNote, setAgentNote] = useState(null)
@@ -132,6 +133,12 @@ export default function FullScan() {
   async function refreshSaved() {
     try { setSaved(await reportStore().list()) } catch { setSaved([]) }
   }
+
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') setDrawerOpen(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   useEffect(() => {
     detectVisitor().then(setVisitor).catch(() => {})
@@ -319,6 +326,39 @@ export default function FullScan() {
           </button>
         </div>
 
+        <button onClick={() => setDrawerOpen(true)}
+          className="mt-4 flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 text-[15px] font-semibold text-white hover:bg-blue-500">
+          <PanelRightOpen size={18} /> {t('Install / Allow diagnostics')}
+        </button>
+        {agentError && <p className="mt-3 text-[14px] text-red-300">{agentError}</p>}
+        {agentNote && <p className="mt-3 text-[14px] text-emerald-300">{agentNote}</p>}
+      </div>
+
+      {drawerOpen && (
+        <div className="fixed inset-0 z-50" role="dialog" aria-modal="true"
+          aria-label={t('Install / Allow diagnostics')}>
+          <button aria-label={t('Close')} onClick={() => setDrawerOpen(false)}
+            className="absolute inset-0 h-full w-full bg-black/60" />
+          <aside data-testid="agent-drawer"
+            style={{ insetInlineEnd: 0 }}
+            className="absolute top-0 flex h-full w-[min(460px,94vw)] flex-col overflow-y-auto border-s border-slate-700 bg-[#0b1220] p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <h2 className="flex items-center gap-2 text-[18px] font-semibold">
+                <Zap size={19} className="text-sky-400" /> {t('One-Click Local Agent')}
+              </h2>
+              <button aria-label={t('Close')} onClick={() => setDrawerOpen(false)}
+                className="rounded-lg border border-slate-600 p-1.5 text-slate-300 hover:bg-white/5">
+                <X size={17} />
+              </button>
+            </div>
+            <p className="mt-1 text-[13.5px] text-slate-400">
+              {t('Agent')}: {t(agentState.agent === 'connected' ? 'Connected' : agentState.agent === 'disconnected' ? 'Disconnected' : 'Checking…')}
+              {' · '}{t('Permission')}: {t(agentState.permission === 'approved' ? 'Approved' : agentState.permission === 'denied' ? 'Denied' : 'Pending')}
+              {' · '}{t('Scanner')}: {t(agentState.scanner === 'running' ? 'Running' : agentState.scanner === 'completed' ? 'Completed' : agentState.scanner === 'failed' ? 'Failed' : 'Idle')}
+            </p>
+            <button onClick={refreshAgentStatus} className="mt-3 self-start rounded-full border border-slate-600 px-3 py-1 text-[12.5px] font-semibold text-sky-300 hover:bg-white/5">
+              {t('Recheck')}
+            </button>
         {agentState.agent === 'disconnected' && (
           <div className="mt-4">
             <p className="text-[14px] text-amber-200">
@@ -423,9 +463,11 @@ export default function FullScan() {
             })}
           </ul>
         )}
-        {agentError && <p className="mt-3 text-[14px] text-red-300">{agentError}</p>}
-        {agentNote && <p className="mt-3 text-[14px] text-emerald-300">{agentNote}</p>}
-      </div>
+            {agentError && <p className="mt-3 text-[14px] text-red-300">{agentError}</p>}
+            {agentNote && <p className="mt-3 text-[14px] text-emerald-300">{agentNote}</p>}
+          </aside>
+        </div>
+      )}
 
       <div className="card mt-7 p-6">
         <div className="flex flex-col gap-1">

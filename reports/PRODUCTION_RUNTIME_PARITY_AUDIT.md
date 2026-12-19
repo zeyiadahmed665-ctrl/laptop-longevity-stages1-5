@@ -131,3 +131,36 @@ approval, arbitrary command rejected, no shell metacharacters, cap,
 timeout, real Linux measured, endpoint token+approval) — Python total
 93 passed, UI 20/20, build OK. Windows/macOS commands are
 written-but-unverified (simulated by registry tests only), Linux real.
+
+## 14. Revoke fix + owner consent decision (PR #12 review follow-up)
+Owner decision (explicit): consent is **All-or-Nothing** by design — the
+visitor presses "Allow Device Diagnostics" and approves all eight
+categories once, with categories, exact commands, and permissions shown
+before approval. No per-category selection will be added; this is an
+intentional owner decision, not a defect.
+
+Revoke defect fixed in `scanner_downloads/full_scanner.py`:
+- Every diagnostic/scan subprocess now runs via a tracked `Popen`
+  (`_managed_run`, `shell=False`, own process group on POSIX /
+  new process group on Windows) registered in an `OperationController`.
+- Revoke (`POST /shutdown`, the website revoke path) flips the revoked
+  flag first so no new operation can start or register, terminates the
+  whole running process group (SIGTERM, escalating to SIGKILL after a
+  2s grace), explicitly invalidates the pairing token/session
+  (`PairingToken.revoke()` — verify/consume/shutdown all fail with
+  "session revoked" afterwards), then stops the agent server.
+- A diagnostic killed by revoke reports `permission-denied` /
+  "stopped: permission was revoked", never a fake measurement.
+- New tests: revoke kills a running 30s diagnostic immediately, kills
+  the whole process group (child process included), token invalid +
+  no new operations after revoke, and end-to-end `/shutdown` during a
+  running diagnostic (403 revoked, server stops).
+- Still NOT real-device tested: Windows, macOS, and Firefox. Linux is
+  the only real-tested platform; Windows/macOS diagnostic commands and
+  installers are registry/simulated only, and Firefox fixes target the
+  reported console errors pending owner retest after merge approval.
+- UI: install + permission flow now lives in a side drawer (panel on the
+  inline-end side, RTL/LTR aware via `insetInlineEnd`) in Full Scan:
+  installer downloads/steps, pairing token, all eight categories with
+  exact commands, Allow/Reject, progress, and Revoke are inside the
+  drawer. Consent remains All-or-Nothing per owner decision.
