@@ -62,7 +62,8 @@ def test_health_and_unknown_paths_leak_nothing():
         # Version + capabilities only: no hardware data, no token.
         assert set(health) == {"ok", "scanner", "agent", "version",
                                "capabilities", "diagnostic_categories",
-                               "pairing_required", "idle_timeout_seconds"}
+                               "pairing_required", "idle_timeout_seconds",
+                                   "protocol_scheme", "auto_pair_pending"}
         assert mod.TOKEN.encode() not in data
         for path in ("/", "/scan", "/etc/passwd", "/health/../scan"):
             st, _, data = _req(port, "GET", path, headers={"Origin": GOOD})

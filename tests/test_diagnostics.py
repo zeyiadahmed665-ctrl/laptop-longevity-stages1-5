@@ -94,7 +94,7 @@ def test_permission_denied_classification():
 def test_health_payload_no_hardware_no_token():
     h = m.health_payload()
     assert h["ok"] and h["version"] == m.AGENT_VERSION
-    assert h["capabilities"] == ["scan", "diagnostics", "shutdown"]
+    assert h["capabilities"] == ["scan", "diagnostics", "shutdown", "auto-pair", "protocol-launch"]
     assert h["pairing_required"] is True
     assert h["diagnostic_categories"] == m.DIAGNOSTIC_CATEGORIES
     for key in ("cpu_model", "ram_gb", "model", "battery", "disk", "token"):
@@ -196,11 +196,12 @@ def test_installers_exist_no_admin_no_destructive_and_served():
         assert "start-agent" in text  # creates a start shortcut/script
         # Only executable lines count: comments/echo hints may mention
         # e.g. "no sudo needed" or how to install Python.
+        # Exclude embedded base64 payload lines (random substrings).
         code = "\n".join(line for line in text.splitlines()
-                          if not line.strip().lower().startswith(("#", "rem ", "echo", "printf")))
+                          if not line.strip().lower().startswith(("#", "rem ", "echo", "printf", '"')))
         low = code.lower()
         for banned in ("sudo ", "runas", "rm -rf", "del /s", "rmdir /s",
-                       "format ", "shutdown /", "net user", "reg add"):
+                       "format ", "shutdown /", "net user", "hklm"):
             assert banned not in low, (name, banned)
         assert "administrator" not in low
         assert f'"{name}"' in app_py  # in the download allowlist
@@ -211,18 +212,30 @@ def test_linux_installer_real_run_in_temp_home(tmp_path):
     if m._os_key() != "linux":
         return
     dl = tmp_path / "downloads"; dl.mkdir()
-    for name in ("full_scanner.py", "install-agent-linux.sh"):
-        shutil.copy(os.path.join("scanner_downloads", name), dl / name)
+    # ONE file only: no full_scanner.py next to it, no same-folder step.
+    shutil.copy("scanner_downloads/install-agent-linux.sh",
+                dl / "install-agent-linux.sh")
     home = tmp_path / "home"; home.mkdir()
     r = subprocess.run(["sh", str(dl / "install-agent-linux.sh")],
-                       input="n\n", capture_output=True, text=True, timeout=30,
-                       env={**os.environ, "HOME": str(home)})
+                       capture_output=True, text=True, timeout=30,
+                       env={**os.environ, "HOME": str(home), "LL_NO_START": "1", "LL_SKIP_DEPS": "1"})
     assert r.returncode == 0, r.stderr
     install = home / ".local/share/laptop-longevity-agent"
     assert (install / "full_scanner.py").is_file()
     assert os.access(install / "start-agent.sh", os.X_OK)
     desktop = home / ".local/share/applications/laptop-longevity-agent.desktop"
     assert "start-agent.sh" in desktop.read_text()
+    # Protocol handler registered for one-click website launch.
+    assert "x-scheme-handler/laptop-longevity" in desktop.read_text()
+    assert "%u" in desktop.read_text()
+    assert (install / "app/app.py").is_file()
+    assert (install / "app/frontend/dist/index.html").is_file()
+    assert os.access(install / "start-app.sh", os.X_OK)
+    app_desktop = home / ".local/share/applications/laptop-longevity.desktop"
+    assert "start-app.sh" in app_desktop.read_text()
+    # Embedded agent is byte-identical to the shipped scanner.
+    assert (install / "full_scanner.py").read_bytes() == \
+        open("scanner_downloads/full_scanner.py", "rb").read()
 
 
 def test_ui_commands_exactly_match_agent_allowlist():

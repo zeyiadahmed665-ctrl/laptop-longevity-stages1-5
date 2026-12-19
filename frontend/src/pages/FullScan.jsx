@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
 import { useLang } from '../i18n.jsx'
 import { Cpu, MemoryStick, HardDrive, BatteryCharging, ShieldCheck, Zap, Download, Link2, CheckCircle2, Loader2, Circle, CircleSlash, XCircle, History, Trash2, UploadCloud, X, PanelRightOpen } from 'lucide-react'
-import { runHardwareScan, runBrowserScan, detectVisitor, startSecurityScan, securityStatus, connectFullScanner, uploadFullScanReport, runDiagnostic, DIAGNOSTIC_COMMANDS, DIAGNOSTIC_CATEGORIES, AGENT_INSTALLERS, detectLocalAgent, detectCloudStatus, installerForOs, initialAgentState, nextAgentState, runAllDiagnostics, shutdownAgent } from '../api.js'
+import { runHardwareScan, runBrowserScan, detectVisitor, startSecurityScan, securityStatus, connectFullScanner, uploadFullScanReport, runDiagnostic, DIAGNOSTIC_COMMANDS, DIAGNOSTIC_CATEGORIES, AGENT_INSTALLERS, detectLocalAgent, detectCloudStatus, installerForOs, initialAgentState, nextAgentState, runAllDiagnostics, shutdownAgent, oneClickConnect, readTokenFromFragment } from '../api.js'
 import { reportStore } from '../reportsDb.js'
 import { normalizeScan, saveScan, latestScan } from '../scanReport.js'
 import { statusStyle } from '../status.js'
@@ -65,6 +65,7 @@ export default function FullScan() {
   const [diagProgress, setDiagProgress] = useState({})
   const [agentError, setAgentError] = useState(null)
   const [agentNote, setAgentNote] = useState(null)
+  const [connecting, setConnecting] = useState(false)
   const abortRef = useRef(null)
 
   async function refreshAgentStatus() {
@@ -75,15 +76,45 @@ export default function FullScan() {
     return agent
   }
 
+  // One click: protocol-launch agent + auto-pair (no terminal, no
+  // token paste). If not installed yet, drawer shows ONE installer.
+  async function scanMyDevice() {
+    setDrawerOpen(true); setAgentError(null); setAgentNote(null)
+    if (token.trim()) { setShowPermission(true); return }
+    setConnecting(true)
+    try {
+      const { token: paired } = await oneClickConnect({
+        onStage: (stage) => setAgentNote(t(stage === 'launching'
+          ? 'Starting the agent on your device…'
+          : 'Agent found. Pairing automatically…')),
+      })
+      setToken(paired)
+      await refreshAgentStatus()
+      setAgentNote(t('Connected automatically. Approve diagnostics to see your full report.'))
+      dispatchAgent({ type: 'PERMISSION_REQUESTED' })
+      setShowPermission(true)
+    } catch {
+      await refreshAgentStatus()
+      setAgentNote(null)
+      setAgentError(t('Agent not installed yet. Download the one installer below, double-click it once, then come back and click Scan my device now.'))
+    } finally { setConnecting(false) }
+  }
+
   // Approve: run every diagnostic category sequentially with visible
   // progress, then the full scan; the canonical saved scan is what
   // Dashboard / Health Report / Byte read. Diagnostic raw output is
   // shown here only -- never saved into the report or uploaded.
   async function approveDiagnostics() {
     setAgentError(null); setAgentNote(null)
-    if (!token.trim()) {
-      setAgentError(t('Paste the pairing token printed in the agent window first.'))
-      return
+    let activeToken = token.trim()
+    if (!activeToken) {
+      try {
+        const { token: paired } = await oneClickConnect()
+        activeToken = paired; setToken(paired)
+      } catch {
+        setAgentError(t('Agent not installed yet. Download the one installer below, double-click it once, then come back and click Scan my device now.'))
+        return
+      }
     }
     dispatchAgent({ type: 'PERMISSION_REQUESTED' })
     dispatchAgent({ type: 'PERMISSION_APPROVED' })
@@ -92,12 +123,12 @@ export default function FullScan() {
     const controller = new AbortController()
     abortRef.current = controller
     try {
-      await runAllDiagnostics(token.trim(), {
+      await runAllDiagnostics(activeToken, {
         signal: controller.signal,
         onProgress: (id, status, result) =>
           setDiagProgress((prev) => ({ ...prev, [id]: { status, result } })),
       })
-      const report = await connectFullScanner(token.trim(), { signal: controller.signal })
+      const report = await connectFullScanner(activeToken, { signal: controller.signal })
       setFullReport(report); setUploaded(null); setUploadConsent(false)
       setScannerState('done')
       setResult(await saveLocal('full-scanner', report))
@@ -108,7 +139,7 @@ export default function FullScan() {
       if (e.name === 'AbortError') {
         setAgentError(t('Stopped: permission was revoked.'))
       } else if (e.message === 'Invalid pairing token') {
-        setAgentError(t('Invalid pairing token. Copy it exactly from the agent window (it expires in 10 minutes; restart the agent for a new one).'))
+        setAgentError(t('Pairing expired. Click Scan my device now to reconnect automatically.'))
       } else {
         dispatchAgent({ type: 'AGENT_DISCONNECTED' })
         setAgentError(t('Could not reach the agent. Make sure it is still running, then press Recheck.'))
@@ -141,6 +172,11 @@ export default function FullScan() {
   }, [])
 
   useEffect(() => {
+    const fragToken = readTokenFromFragment(window.location.hash)
+    if (fragToken) {
+      setToken(fragToken); setDrawerOpen(true); setShowPermission(true)
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    }
     detectVisitor().then(setVisitor).catch(() => {})
     refreshAgentStatus().catch(() => {})
     refreshSaved() // restore previous local reports after reopening the site
@@ -305,7 +341,7 @@ export default function FullScan() {
           <Zap size={19} className="text-sky-400" /> {t('One-Click Local Agent')}
         </h2>
         <p className="mt-1 text-[14px] text-slate-400">
-          {t('Install the small local agent once, start it from its shortcut, then approve diagnostics here. No terminal, no admin, nothing uploaded. The agent listens only on 127.0.0.1, prints a pairing token, and exits by itself after 15 idle minutes.')}
+          {t('Click Scan my device now: the agent starts on your device and pairs automatically — no terminal, no token to paste. First time only, download one installer and double-click it once (browser security). Nothing is uploaded.')}
         </p>
         <div className="mt-4 flex flex-wrap gap-2 text-[12.5px] font-semibold">
           <span className="rounded-full border border-slate-600 px-3 py-1">
@@ -326,10 +362,17 @@ export default function FullScan() {
           </button>
         </div>
 
-        <button onClick={() => setDrawerOpen(true)}
-          className="mt-4 flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 text-[15px] font-semibold text-white hover:bg-blue-500">
-          <PanelRightOpen size={18} /> {t('Install / Allow diagnostics')}
+        <button onClick={scanMyDevice} disabled={connecting}
+          className="mt-4 flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 text-[15px] font-semibold text-white hover:bg-blue-500 disabled:opacity-50">
+          <Zap size={18} /> {connecting ? t('Connecting…') : t('Scan my device now')}
         </button>
+        <a href={`/download/${installer.file}`} download
+          className="mt-3 flex w-fit items-center gap-2 rounded-lg border border-emerald-500/50 px-5 py-2.5 text-[14.5px] font-semibold text-emerald-300 hover:bg-emerald-500/10">
+          <Download size={17} /> {t(installer.label)}
+        </a>
+        <p className="mt-2 text-[13px] text-slate-400">
+          {t('The app installs on your device like any program: double-click its icon to open Laptop Longevity locally and scan this device directly.')}
+        </p>
         {agentError && <p className="mt-3 text-[14px] text-red-300">{agentError}</p>}
         {agentNote && <p className="mt-3 text-[14px] text-emerald-300">{agentNote}</p>}
       </div>
@@ -356,22 +399,24 @@ export default function FullScan() {
               {' · '}{t('Permission')}: {t(agentState.permission === 'approved' ? 'Approved' : agentState.permission === 'denied' ? 'Denied' : 'Pending')}
               {' · '}{t('Scanner')}: {t(agentState.scanner === 'running' ? 'Running' : agentState.scanner === 'completed' ? 'Completed' : agentState.scanner === 'failed' ? 'Failed' : 'Idle')}
             </p>
-            <button onClick={refreshAgentStatus} className="mt-3 self-start rounded-full border border-slate-600 px-3 py-1 text-[12.5px] font-semibold text-sky-300 hover:bg-white/5">
-              {t('Recheck')}
-            </button>
+            <div className="mt-3 flex gap-2">
+              <button onClick={scanMyDevice} disabled={connecting}
+                className="rounded-full bg-blue-600 px-4 py-1.5 text-[12.5px] font-semibold text-white hover:bg-blue-500 disabled:opacity-50">
+                {connecting ? t('Connecting…') : t('Scan my device now')}
+              </button>
+              <button onClick={refreshAgentStatus} className="rounded-full border border-slate-600 px-3 py-1 text-[12.5px] font-semibold text-sky-300 hover:bg-white/5">
+                {t('Recheck')}
+              </button>
+            </div>
         {agentState.agent === 'disconnected' && (
           <div className="mt-4">
             <p className="text-[14px] text-amber-200">
-              {t('Agent not detected on this device. Download the installer for your system plus the agent script into the same folder, then run the installer — it installs per-user (no admin) and creates a start shortcut.')}
+              {t('First time only: download ONE installer for your system and double-click it. It installs everything itself — no terminal, no second file, no admin. Then come back here and click Scan my device now.')}
             </p>
             <div className="mt-3 flex flex-wrap gap-3">
               <a href={`/download/${installer.file}`} download
                 className="flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-[14.5px] font-semibold text-white hover:bg-emerald-500">
                 <Download size={17} /> {t(installer.label)}
-              </a>
-              <a href="/download/full_scanner.py" download
-                className="flex items-center gap-2 rounded-lg border border-slate-600 px-5 py-2.5 text-[14.5px] font-semibold text-slate-200 hover:bg-white/5">
-                <Download size={17} /> {t('Agent script (full_scanner.py)')}
               </a>
               {Object.values(AGENT_INSTALLERS).filter((i) => i.file !== installer.file).map((i) => (
                 <a key={i.file} href={`/download/${i.file}`} download
@@ -381,21 +426,26 @@ export default function FullScan() {
               ))}
             </div>
             <ol className="mt-4 list-decimal space-y-1 ps-5 text-[13.5px] text-slate-400">
-              <li>{t('Put the installer and full_scanner.py in the same folder.')}</li>
-              <li>{t('Run the installer (Windows/macOS: double-click · Linux: sh install-agent-linux.sh). It copies the agent to')} <code dir="ltr">{installer.installDir}</code> {t('and creates a start shortcut. No admin needed.')}</li>
-              <li>{t('Start the agent from its shortcut, then press Recheck above.')}</li>
-              <li>{t('Paste the pairing token printed in the agent window and approve diagnostics.')}</li>
+              <li>{t('Download the one installer above.')}</li>
+              <li>{t('Double-click it once. It installs to')} <code dir="ltr">{installer.installDir}</code> {t('and registers the Scan button. No admin, no terminal.')}</li>
+              <li>{t('Come back here and click Scan my device now — pairing and reports are automatic.')}</li>
             </ol>
           </div>
         )}
 
         {agentState.agent === 'connected' && (
           <div className="mt-4">
-            <label className="text-[13.5px] text-slate-300">
-              {t('Pairing token (printed in the agent window — required for diagnostics, scan and shutdown; the health check needs none)')}
-            </label>
-            <input value={token} onChange={(e) => setToken(e.target.value)} placeholder={t('Pairing token')}
-              className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-[14px] text-white" />
+            {token.trim()
+              ? <p className="text-[13.5px] text-emerald-300">{t('Paired automatically — no token to paste.')}</p>
+              : <button onClick={scanMyDevice} disabled={connecting}
+                  className="rounded-lg bg-blue-600 px-5 py-2.5 text-[14.5px] font-semibold text-white hover:bg-blue-500 disabled:opacity-50">
+                  {connecting ? t('Connecting…') : t('Connect automatically')}
+                </button>}
+            <details className="mt-3">
+              <summary className="cursor-pointer text-[12.5px] text-slate-400">{t('Manual fallback token (only if auto-pairing fails)')}</summary>
+              <input value={token} onChange={(e) => setToken(e.target.value)} placeholder={t('Pairing token')}
+                className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-[14px] text-white" />
+            </details>
             <div className="mt-3 flex flex-wrap gap-3">
               <button onClick={() => { dispatchAgent({ type: 'PERMISSION_REQUESTED' }); setShowPermission(true); setAgentError(null) }}
                 disabled={agentState.scanner === 'running'}
@@ -523,7 +573,7 @@ export default function FullScan() {
 
       {result?.components && <HardwareRows scan={result} />}
       <p className="mt-7 max-w-3xl text-[13.5px] leading-relaxed text-slate-400">
-        {t('Quick / Preliminary Device Check uses the old local agent when it is already running on this device, otherwise it falls back to the limited browser scan. It is not the deep hardware scan. For the complete report, use Full Scanner v2 below: download it, launch it manually, and paste its pairing token.')}
+        {t('Quick / Preliminary Device Check is the limited browser scan. For the complete report, click Scan my device now above — the agent starts and pairs automatically.')}
       </p>
       <div className="mt-3 flex flex-wrap gap-3">
         <button onClick={run} disabled={running}
@@ -562,35 +612,33 @@ export default function FullScan() {
       <div className="card mt-8 p-6">
         <h2 className="text-[18px] font-semibold">{t('Full Scanner v2 — deep hardware scan')}</h2>
         <p className="mt-1 text-[14px] text-slate-400">
-          {t('This is the deep-scan path. Download Full Scanner v2, launch it yourself, then paste the pairing token it prints. Nothing runs or uploads without your approval.')}
+          {t('Deep scan, direct: click Scan my device now and approve once. First time only, download the one installer for your system and double-click it. No terminal, no files to move, no token to paste.')}
         </p>
         <div className="mt-4 flex flex-wrap gap-3">
-          <a href="/download/full_scanner.py" download className="flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-[14.5px] font-semibold text-white hover:bg-emerald-500">
-            <Download size={17} /> {t('Scanner script (Python)')}
-          </a>
-          <a href="/download/full-scanner-linux.sh" download className="flex items-center gap-2 rounded-lg border border-slate-600 px-5 py-2.5 text-[14.5px] font-semibold text-slate-200 hover:bg-white/5">
-            <Download size={17} /> Linux
-          </a>
-          <a href="/download/full-scanner-windows.bat" download className="flex items-center gap-2 rounded-lg border border-slate-600 px-5 py-2.5 text-[14.5px] font-semibold text-slate-200 hover:bg-white/5">
-            <Download size={17} /> Windows
-          </a>
-          <a href="/download/full-scanner-macos.command" download className="flex items-center gap-2 rounded-lg border border-slate-600 px-5 py-2.5 text-[14.5px] font-semibold text-slate-200 hover:bg-white/5">
-            <Download size={17} /> macOS
+          <button onClick={scanMyDevice} disabled={connecting}
+            className="flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 text-[15px] font-semibold text-white hover:bg-blue-500 disabled:opacity-50">
+            <Zap size={18} /> {connecting ? t('Connecting…') : t('Scan my device now')}
+          </button>
+          <a href={`/download/${installer.file}`} download className="flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-[14.5px] font-semibold text-white hover:bg-emerald-500">
+            <Download size={17} /> {t(installer.label)}
           </a>
         </div>
         <p className="mt-3 text-[13px] text-slate-500">
-          {t('The Full Scanner reads CPU model/cores, RAM, GPU, storage, battery charge/health, disk SMART/wear and temperatures when your system and tools allow it; anything it cannot read is shown as unavailable with the reason. It needs Python 3 (python.org on Windows/macOS). The pairing token is single-use and expires in 10 minutes.')}
+          {t('The agent reads CPU model/cores, RAM, GPU, storage, battery charge/health, disk SMART/wear and temperatures when your system and tools allow it; anything it cannot read is shown as unavailable with the reason. It needs Python 3 (python.org on Windows/macOS).')}
         </p>
         <p className="mt-3 text-[13px] text-amber-200">
           {t('Honest limit: a browser cannot run Python or read deep hardware in RAM. The closest real version is this single self-contained file: standard library only, no libraries to install, runs temporarily on your device, listens only on 127.0.0.1, exits after the scan, and stores nothing except the report you save in this browser.')}
         </p>
         <ol className="mt-4 list-decimal space-y-1 ps-5 text-[13.5px] text-slate-400">
-          <li>{t('Download the script plus your system launcher into the same folder.')}</li>
-          <li>{t('Launch the launcher yourself (Linux: sh full-scanner-linux.sh · Windows: double-click the .bat · macOS: double-click the .command).')}</li>
-          <li>{t('Paste the pairing token it prints below and connect. Your report is saved on this device only.')}</li>
+          <li>{t('First time only: download the one installer and double-click it.')}</li>
+          <li>{t('Click Scan my device now and approve diagnostics once.')}</li>
+          <li>{t('Your full report appears here and on Dashboard / Health Report, saved on this device only.')}</li>
         </ol>
-        <input value={token} onChange={(e) => setToken(e.target.value)} placeholder={t('Pairing token')}
-          className="mt-4 w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-[14px] text-white" />
+        <details className="mt-4">
+          <summary className="cursor-pointer text-[12.5px] text-slate-400">{t('Manual fallback token (only if auto-pairing fails)')}</summary>
+          <input value={token} onChange={(e) => setToken(e.target.value)} placeholder={t('Pairing token')}
+            className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-[14px] text-white" />
+        </details>
         <button onClick={connectScanner} disabled={['connecting', 'scanning', 'uploading'].includes(scannerState)}
           className="mt-4 flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 text-[15px] font-semibold text-white hover:bg-blue-500 disabled:opacity-50">
           {['connecting', 'scanning'].includes(scannerState) ? <Loader2 size={18} className="animate-spin" /> : <Link2 size={18} />}
